@@ -9,6 +9,7 @@ export interface PlayTrackMeta {
   sectionColor: SectionColor;
   trackTitle: string;
   loop: boolean;
+  trackVolume: number;
   duration: number;
 }
 
@@ -18,6 +19,7 @@ interface Deck {
   objectUrl: string | null;
   trackId: string | null;
   gain: number;
+  trackVolume: number;
   fadeTimer: number | null;
 }
 
@@ -65,6 +67,7 @@ class DualDeckAudioEngine {
       objectUrl: null,
       trackId: null,
       gain: 1,
+      trackVolume: 1,
       fadeTimer: null,
     };
 
@@ -119,7 +122,7 @@ class DualDeckAudioEngine {
   }
 
   private applyDeckVolume(deck: Deck): void {
-    deck.audio.volume = clamp(deck.gain * this.state.volume, 0, 1);
+    deck.audio.volume = clamp(deck.gain * deck.trackVolume * this.state.volume, 0, 1);
   }
 
   private cancelFade(deck: Deck): void {
@@ -321,6 +324,7 @@ class DualDeckAudioEngine {
     const url = URL.createObjectURL(blob);
     incoming.objectUrl = url;
     incoming.trackId = meta.trackId;
+    incoming.trackVolume = clamp(meta.trackVolume, 0.1, 1);
     incoming.audio.src = url;
     incoming.audio.loop = meta.loop;
     incoming.audio.currentTime = 0;
@@ -503,6 +507,16 @@ class DualDeckAudioEngine {
     this.applyDeckVolume(this.decks[0]);
     this.applyDeckVolume(this.decks[1]);
     this.emit();
+  }
+
+  public setTrackVolume(trackId: string, trackVolume: number): void {
+    const clamped = clamp(trackVolume, 0.1, 1);
+    for (const deck of this.decks) {
+      if (deck.trackId === trackId) {
+        deck.trackVolume = clamped;
+        this.applyDeckVolume(deck);
+      }
+    }
   }
 
   public setCrossfade(sec: CrossfadeDuration): void {

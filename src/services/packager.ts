@@ -29,6 +29,7 @@ export async function exportProfileToDmdj(
         mimeType: track.mimeType || blob.type || 'audio/mpeg',
         duration: track.duration,
         loop: track.loop,
+        volume: track.volume ?? 1,
         audioPath,
       });
     }
@@ -129,6 +130,11 @@ export async function importProfileFromDmdj(
             ? rawTrack.duration
             : await readAudioDuration(typedBlob);
 
+        const trackVolume =
+          typeof rawTrack.volume === 'number' && Number.isFinite(rawTrack.volume)
+            ? Math.min(1, Math.max(0.1, rawTrack.volume))
+            : 1;
+
         tracks.push({
           id: createId(),
           title: rawTrack.title || rawTrack.fileName || 'Skladba',
@@ -136,6 +142,7 @@ export async function importProfileFromDmdj(
           mimeType,
           duration,
           loop: rawTrack.loop ?? true,
+          volume: trackVolume,
           audioId,
         });
       }

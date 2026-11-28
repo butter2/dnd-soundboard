@@ -6,6 +6,7 @@ import {
   Play,
   Repeat,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import type { SectionColor, Track } from '../types';
 import { SECTION_THEMES } from '../utils/colors';
@@ -24,6 +25,7 @@ interface TrackTileProps {
   onPlay: () => void;
   onRename: () => void;
   onToggleLoop: () => void;
+  onVolumeChange: (volume: number) => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
   onDelete: () => void;
@@ -42,12 +44,15 @@ export function TrackTile({
   onPlay,
   onRename,
   onToggleLoop,
+  onVolumeChange,
   onMoveLeft,
   onMoveRight,
   onDelete,
 }: TrackTileProps) {
   const theme = SECTION_THEMES[sectionColor];
   const formatLabel = extractFormatLabel(track.fileName, track.mimeType);
+  const trackVolume = track.volume ?? 1;
+  const volumePercent = Math.round(trackVolume * 100);
 
   return (
     <div
@@ -98,6 +103,15 @@ export function TrackTile({
             {track.duration > 0 && (
               <span className="tabular-nums text-slate-400">{formatTime(track.duration)}</span>
             )}
+            {volumePercent < 100 && (
+              <span
+                className="flex items-center gap-0.5 rounded-md bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                title={`Vyrovnání hlasitosti: ${volumePercent} %`}
+              >
+                <Volume2 className="h-3 w-3 text-amber-400/80" />
+                {volumePercent}%
+              </span>
+            )}
             {isActive && isFadingOut && (
               <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
                 Ztišuji…
@@ -118,7 +132,26 @@ export function TrackTile({
 
       {/* Edit mode controls bar */}
       {editMode && (
-        <div className="flex items-center justify-between border-t border-slate-800/80 bg-[#0d111a]/80 px-2 py-1.5">
+        <div className="border-t border-slate-800/80 bg-[#0d111a]/80">
+          {/* Per-track volume balance slider */}
+          <div className="flex items-center gap-2 border-b border-slate-800/60 px-3 py-2">
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={trackVolume}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+              className="dj-slider h-1.5 flex-1"
+              aria-label={`Hlasitost skladby ${track.title}`}
+            />
+            <span className="w-9 text-right font-mono text-[11px] tabular-nums text-slate-300">
+              {volumePercent}%
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between px-2 py-1.5">
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -174,6 +207,7 @@ export function TrackTile({
             >
               <Trash2 className="h-4 w-4" />
             </button>
+          </div>
           </div>
         </div>
       )}

@@ -28,6 +28,7 @@ interface SectionCardProps {
   onPlayTrack: (track: Track) => void;
   onRenameTrack: (track: Track) => void;
   onToggleTrackLoop: (track: Track) => void;
+  onTrackVolumeChange: (track: Track, volume: number) => void;
   onMoveTrack: (trackId: string, direction: -1 | 1) => void;
   onDeleteTrack: (track: Track) => void;
 }
@@ -47,6 +48,7 @@ export function SectionCard({
   onPlayTrack,
   onRenameTrack,
   onToggleTrackLoop,
+  onTrackVolumeChange,
   onMoveTrack,
   onDeleteTrack,
 }: SectionCardProps) {
@@ -220,6 +222,7 @@ export function SectionCard({
                     onPlay={() => onPlayTrack(track)}
                     onRename={() => onRenameTrack(track)}
                     onToggleLoop={() => onToggleTrackLoop(track)}
+                    onVolumeChange={(v) => onTrackVolumeChange(track, v)}
                     onMoveLeft={() => onMoveTrack(track.id, -1)}
                     onMoveRight={() => onMoveTrack(track.id, 1)}
                     onDelete={() => onDeleteTrack(track)}

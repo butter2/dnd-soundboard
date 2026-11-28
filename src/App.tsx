@@ -86,13 +86,6 @@ export default function App() {
         const initialActive =
           loadedProfiles.find((p) => p.id === settings.activeProfileId) ?? loadedProfiles[0] ?? null;
         setActiveProfileId(initialActive?.id ?? null);
-
-        // Start in edit mode on first launch when there are no tracks yet
-        const totalTracks =
-          initialActive?.sections.reduce((acc, s) => acc + s.tracks.length, 0) ?? 0;
-        if (totalTracks === 0) {
-          setEditMode(true);
-        }
       } catch (err) {
         console.error('Failed to load soundboard data:', err);
         pushToast('error', 'Nepodařilo se načíst lokální databázi prohlížeče.');
@@ -296,6 +289,7 @@ export default function App() {
           mimeType: file.type || 'audio/mpeg',
           duration,
           loop: true,
+          volume: 1,
           audioId,
         });
       }
@@ -339,6 +333,7 @@ export default function App() {
           sectionColor: section.color,
           trackTitle: track.title,
           loop: track.loop,
+          trackVolume: track.volume ?? 1,
           duration: track.duration,
         },
         blob,
@@ -380,6 +375,22 @@ export default function App() {
     if (playback.trackId === track.id) {
       audioEngine.setLoop(nextLoop);
     }
+  };
+
+  const handleTrackVolumeChange = (sectionId: string, track: Track, volume: number) => {
+    const clamped = Math.min(1, Math.max(0.1, volume));
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, volume: clamped } : t)),
+            }
+          : s,
+      ),
+    }));
+    audioEngine.setTrackVolume(track.id, clamped);
   };
 
   const handleMoveTrack = (sectionId: string, trackId: string, direction: -1 | 1) => {
@@ -563,6 +574,7 @@ export default function App() {
                 onPlayTrack={(track) => void handlePlayTrack(section, track)}
                 onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
                 onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
+                onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
                 onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
                 onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
               />

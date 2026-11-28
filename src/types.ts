@@ -15,6 +15,7 @@ export interface Track {
   mimeType: string;
   duration: number;
   loop: boolean;
+  volume?: number; // 0.1..1.0, default 1.0
   audioId: string;
 }
 
@@ -48,6 +49,7 @@ export interface DmdjManifestTrack {
   mimeType: string;
   duration: number;
   loop: boolean;
+  volume?: number;
   audioPath: string;
 }
 
