@@ -19,6 +19,9 @@ interface SectionCardProps {
   isFirst: boolean;
   isLast: boolean;
   playback: PlaybackState;
+  draggingTrackId: string | null;
+  dropTargetTrackId: string | null;
+  isSectionDropTarget: boolean;
   onToggleCollapse: () => void;
   onAddFiles: (files: FileList | File[]) => void;
   onEditSection: () => void;
@@ -30,6 +33,7 @@ interface SectionCardProps {
   onToggleTrackLoop: (track: Track) => void;
   onTrackVolumeChange: (track: Track, volume: number) => void;
   onMoveTrack: (trackId: string, direction: -1 | 1) => void;
+  onStartDragTrack: (track: Track, e: React.PointerEvent<HTMLButtonElement>) => void;
   onDeleteTrack: (track: Track) => void;
 }
 
@@ -39,6 +43,9 @@ export function SectionCard({
   isFirst,
   isLast,
   playback,
+  draggingTrackId,
+  dropTargetTrackId,
+  isSectionDropTarget,
   onToggleCollapse,
   onAddFiles,
   onEditSection,
@@ -50,6 +57,7 @@ export function SectionCard({
   onToggleTrackLoop,
   onTrackVolumeChange,
   onMoveTrack,
+  onStartDragTrack,
   onDeleteTrack,
 }: SectionCardProps) {
   const theme = SECTION_THEMES[section.color];
@@ -84,12 +92,13 @@ export function SectionCard({
 
   return (
     <section
+      data-drop-section-id={section.id}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       className={`overflow-hidden rounded-2xl border transition ${
-        isDraggingOver
-          ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/30'
+        isDraggingOver || isSectionDropTarget
+          ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/40'
           : `${theme.headerBorder} bg-[#0f141e]`
       }`}
     >
@@ -211,6 +220,7 @@ export function SectionCard({
                   <TrackTile
                     key={track.id}
                     track={track}
+                    sectionId={section.id}
                     sectionColor={section.color}
                     isActive={isActive}
                     isPlaying={isActive && playback.isPlaying}
@@ -219,12 +229,15 @@ export function SectionCard({
                     editMode={editMode}
                     isFirst={idx === 0}
                     isLast={idx === section.tracks.length - 1}
+                    isBeingDragged={draggingTrackId === track.id}
+                    isDropTarget={dropTargetTrackId === track.id && draggingTrackId !== track.id}
                     onPlay={() => onPlayTrack(track)}
                     onRename={() => onRenameTrack(track)}
                     onToggleLoop={() => onToggleTrackLoop(track)}
                     onVolumeChange={(v) => onTrackVolumeChange(track, v)}
                     onMoveLeft={() => onMoveTrack(track.id, -1)}
                     onMoveRight={() => onMoveTrack(track.id, 1)}
+                    onDragStart={(e) => onStartDragTrack(track, e)}
                     onDelete={() => onDeleteTrack(track)}
                   />
                 );

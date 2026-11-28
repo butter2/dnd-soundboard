@@ -6,7 +6,16 @@
     background-color: #0b0e14;
     color: #f1f5f9;
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
     overscroll-behavior-y: none;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   button {

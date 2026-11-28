@@ -1,6 +1,7 @@
 import {
   ChevronLeft,
   ChevronRight,
+  GripVertical,
   Pause,
   Pencil,
   Play,
@@ -14,6 +15,7 @@ import { extractFormatLabel, formatTime } from '../utils/format';
 
 interface TrackTileProps {
   track: Track;
+  sectionId: string;
   sectionColor: SectionColor;
   isActive: boolean;
   isPlaying: boolean;
@@ -22,17 +24,21 @@ interface TrackTileProps {
   editMode: boolean;
   isFirst: boolean;
   isLast: boolean;
+  isBeingDragged: boolean;
+  isDropTarget: boolean;
   onPlay: () => void;
   onRename: () => void;
   onToggleLoop: () => void;
   onVolumeChange: (volume: number) => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
+  onDragStart: (e: React.PointerEvent<HTMLButtonElement>) => void;
   onDelete: () => void;
 }
 
 export function TrackTile({
   track,
+  sectionId,
   sectionColor,
   isActive,
   isPlaying,
@@ -41,12 +47,15 @@ export function TrackTile({
   editMode,
   isFirst,
   isLast,
+  isBeingDragged,
+  isDropTarget,
   onPlay,
   onRename,
   onToggleLoop,
   onVolumeChange,
   onMoveLeft,
   onMoveRight,
+  onDragStart,
   onDelete,
 }: TrackTileProps) {
   const theme = SECTION_THEMES[sectionColor];
@@ -140,10 +149,16 @@ export function TrackTile({
 
   return (
     <div
+      data-track-id={track.id}
+      data-section-id={sectionId}
       className={`group relative overflow-hidden rounded-2xl border transition-all duration-150 ${
-        isActive
-          ? `${theme.tileActiveBorder} ${theme.tileActiveBg} ${theme.tileActiveGlow}`
-          : 'border-slate-800/90 bg-[#141a26] hover:border-slate-700 hover:bg-[#192130]'
+        isBeingDragged
+          ? 'scale-[0.97] border-amber-500/60 bg-[#141a26] opacity-40'
+          : isDropTarget
+            ? 'border-amber-400 bg-amber-950/30 ring-2 ring-amber-400/70'
+            : isActive
+              ? `${theme.tileActiveBorder} ${theme.tileActiveBg} ${theme.tileActiveGlow}`
+              : 'border-slate-800/90 bg-[#141a26] hover:border-slate-700 hover:bg-[#192130]'
       }`}
     >
       {editMode ? (
@@ -182,28 +197,37 @@ export function TrackTile({
           </div>
 
           <div className="flex items-center justify-between px-2 py-1.5">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onMoveLeft}
-              disabled={isFirst}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
-              title="Posunout dříve"
-              aria-label="Posunout dříve"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onMoveRight}
-              disabled={isLast}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
-              title="Posunout později"
-              aria-label="Posunout později"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onPointerDown={onDragStart}
+                className="flex touch-none cursor-grab items-center justify-center rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-amber-300 active:cursor-grabbing"
+                title="Přetáhni pro přesun skladby (i do jiné sekce)"
+                aria-label="Přetáhnout skladbu"
+              >
+                <GripVertical className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveLeft}
+                disabled={isFirst}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
+                title="Posunout dříve"
+                aria-label="Posunout dříve"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveRight}
+                disabled={isLast}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
+                title="Posunout později"
+                aria-label="Posunout později"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
 
           <div className="flex items-center gap-1">
             <button

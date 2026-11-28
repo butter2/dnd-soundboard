@@ -29,7 +29,7 @@ export const SECTION_COLORS: SectionColor[] = [
 export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   crimson: {
     id: 'crimson',
-    label: 'Boj / Rudá',
+    label: 'Červená',
     swatch: 'bg-red-500',
     headerBg: 'bg-red-950/35',
     headerBorder: 'border-red-500/30',
@@ -43,7 +43,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   amber: {
     id: 'amber',
-    label: 'Hospoda / Zlatá',
+    label: 'Oranžová / Zlatá',
     swatch: 'bg-amber-500',
     headerBg: 'bg-amber-950/35',
     headerBorder: 'border-amber-500/30',
@@ -57,7 +57,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   emerald: {
     id: 'emerald',
-    label: 'Hvozd / Zelená',
+    label: 'Zelená',
     swatch: 'bg-emerald-500',
     headerBg: 'bg-emerald-950/35',
     headerBorder: 'border-emerald-500/30',
@@ -71,7 +71,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   cyan: {
     id: 'cyan',
-    label: 'Voda / Tyrkysová',
+    label: 'Tyrkysová',
     swatch: 'bg-cyan-500',
     headerBg: 'bg-cyan-950/35',
     headerBorder: 'border-cyan-500/30',
@@ -85,7 +85,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   indigo: {
     id: 'indigo',
-    label: 'Noc / Modrá',
+    label: 'Modrá',
     swatch: 'bg-indigo-500',
     headerBg: 'bg-indigo-950/35',
     headerBorder: 'border-indigo-500/30',
@@ -99,7 +99,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   violet: {
     id: 'violet',
-    label: 'Magie / Fialová',
+    label: 'Fialová',
     swatch: 'bg-violet-500',
     headerBg: 'bg-violet-950/35',
     headerBorder: 'border-violet-500/30',
@@ -113,7 +113,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   rose: {
     id: 'rose',
-    label: 'Drama / Růžová',
+    label: 'Růžová',
     swatch: 'bg-rose-500',
     headerBg: 'bg-rose-950/35',
     headerBorder: 'border-rose-500/30',
@@ -127,7 +127,7 @@ export const SECTION_THEMES: Record<SectionColor, SectionTheme> = {
   },
   slate: {
     id: 'slate',
-    label: 'Kamení / Šedá',
+    label: 'Šedá',
     swatch: 'bg-slate-400',
     headerBg: 'bg-slate-800/50',
     headerBorder: 'border-slate-600/40',

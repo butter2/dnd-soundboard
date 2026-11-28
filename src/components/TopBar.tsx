@@ -71,7 +71,7 @@ export function TopBar({
             <img src="./icon.svg" alt="" className="h-8 w-8 rounded-lg" />
             <div>
               <h1 className="text-base font-bold leading-tight tracking-tight text-slate-100">
-                DM DJ Pult
+                DM Soundboard
               </h1>
               {busyLabel && (
                 <p className="text-xs font-medium text-amber-400">{busyLabel}</p>

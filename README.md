@@ -1,6 +1,6 @@
-# DM DJ Pult — DnD Soundboard (PWA)
+# DM Soundboard (PWA)
 
-Offline hudební DJ pult pro Dungeon Mastery, navržený pro Android tablet (na šířku i na výšku) i PC.
+Offline hudební soundboard pro Dungeon Mastery, navržený pro Android tablet (na šířku i na výšku) i PC.
 
 ## Funkce
 - **100% lokální audio a běh na pozadí:** Podpora MP3, OGG, M4A, WAV, FLAC, WebM uložených v `IndexedDB` prohlížeče + **Media Session API** pro ovládání z notifikační lišty Androidu.

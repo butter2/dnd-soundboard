@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderPlus, Music2, Plus, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FolderPlus, GripVertical, Music2, Plus, Sparkles } from 'lucide-react';
 import { DjBar } from './components/DjBar';
 import { ConfirmModal, SectionModal, TextPromptModal } from './components/Modals';
 import { SectionCard } from './components/SectionCard';
@@ -40,6 +40,16 @@ type ModalState =
   | { type: 'renameTrack'; sectionId: string; track: Track }
   | { type: 'deleteTrack'; sectionId: string; track: Track };
 
+type DragState = {
+  trackId: string;
+  sourceSectionId: string;
+  trackTitle: string;
+  x: number;
+  y: number;
+  overTrackId: string | null;
+  overSectionId: string | null;
+};
+
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
@@ -49,6 +59,8 @@ export default function App() {
   const [modal, setModal] = useState<ModalState>({ type: 'none' });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [playback, setPlayback] = useState<PlaybackState>(() => audioEngine.getState());
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const dragStateRef = useRef<DragState | null>(null);
 
   const wakeLock = useWakeLock();
 
@@ -141,6 +153,154 @@ export default function App() {
     },
     [activeProfileId],
   );
+
+  // Disable right-click / long-press context menu outside text inputs
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('contextmenu', onContextMenu);
+    return () => window.removeEventListener('contextmenu', onContextMenu);
+  }, []);
+
+  // Touch & mouse Drag-and-Drop for tracks (within or across sections)
+  const commitTrackDrop = useCallback(
+    (finalDrag: DragState) => {
+      const { trackId, sourceSectionId, overTrackId, overSectionId } = finalDrag;
+      if (!overSectionId) return;
+      if (overTrackId === trackId) return;
+
+      updateActiveProfile((p) => {
+        const srcSection = p.sections.find((s) => s.id === sourceSectionId);
+        const dstSection = p.sections.find((s) => s.id === overSectionId);
+        if (!srcSection || !dstSection) return p;
+
+        const movingTrack = srcSection.tracks.find((t) => t.id === trackId);
+        if (!movingTrack) return p;
+
+        if (sourceSectionId === overSectionId) {
+          const fromIdx = srcSection.tracks.findIndex((t) => t.id === trackId);
+          const toIdx = overTrackId
+            ? srcSection.tracks.findIndex((t) => t.id === overTrackId)
+            : srcSection.tracks.length - 1;
+          if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return p;
+
+          const reordered = [...srcSection.tracks];
+          reordered.splice(fromIdx, 1);
+          reordered.splice(toIdx, 0, movingTrack);
+
+          return {
+            ...p,
+            sections: p.sections.map((s) =>
+              s.id === sourceSectionId ? { ...s, tracks: reordered } : s,
+            ),
+          };
+        }
+
+        // Cross-section move
+        return {
+          ...p,
+          sections: p.sections.map((s) => {
+            if (s.id === sourceSectionId) {
+              return { ...s, tracks: s.tracks.filter((t) => t.id !== trackId) };
+            }
+            if (s.id === overSectionId) {
+              const nextTracks = [...s.tracks];
+              const insertIdx = overTrackId
+                ? nextTracks.findIndex((t) => t.id === overTrackId)
+                : -1;
+              if (insertIdx === -1) {
+                nextTracks.push(movingTrack);
+              } else {
+                nextTracks.splice(insertIdx, 0, movingTrack);
+              }
+              return { ...s, collapsed: false, tracks: nextTracks };
+            }
+            return s;
+          }),
+        };
+      });
+    },
+    [updateActiveProfile],
+  );
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const elements = document.elementsFromPoint(e.clientX, e.clientY);
+      let overTrackId: string | null = null;
+      let overSectionId: string | null = null;
+
+      for (const el of elements) {
+        if (!overTrackId) {
+          const trackEl = (el as HTMLElement).closest?.('[data-track-id]') as HTMLElement | null;
+          if (trackEl?.dataset.trackId) {
+            overTrackId = trackEl.dataset.trackId;
+            overSectionId = trackEl.dataset.sectionId ?? overSectionId;
+          }
+        }
+        if (!overSectionId) {
+          const secEl = (el as HTMLElement).closest?.('[data-drop-section-id]') as HTMLElement | null;
+          if (secEl?.dataset.dropSectionId) {
+            overSectionId = secEl.dataset.dropSectionId;
+          }
+        }
+        if (overTrackId && overSectionId) break;
+      }
+
+      const next: DragState = {
+        ...(dragStateRef.current ?? dragState),
+        x: e.clientX,
+        y: e.clientY,
+        overTrackId,
+        overSectionId,
+      };
+      dragStateRef.current = next;
+      setDragState(next);
+    };
+
+    const finishDrag = () => {
+      const current = dragStateRef.current;
+      dragStateRef.current = null;
+      setDragState(null);
+      if (current) {
+        commitTrackDrop(current);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [dragState !== null, commitTrackDrop]);
+
+  const handleStartDragTrack = (
+    sectionId: string,
+    track: Track,
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
+    e.preventDefault();
+    const initial: DragState = {
+      trackId: track.id,
+      sourceSectionId: sectionId,
+      trackTitle: track.title,
+      x: e.clientX,
+      y: e.clientY,
+      overTrackId: track.id,
+      overSectionId: sectionId,
+    };
+    dragStateRef.current = initial;
+    setDragState(initial);
+  };
 
   // Keyboard shortcut: Space toggles Play/Pause when not typing in an input
   useEffect(() => {
@@ -495,7 +655,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#0b0e14] text-slate-400">
         <div className="flex flex-col items-center gap-3">
           <Music2 className="h-10 w-10 animate-pulse text-amber-400" />
-          <span className="text-sm font-medium">Načítám DM DJ Pult…</span>
+          <span className="text-sm font-medium">Načítám DM Soundboard…</span>
         </div>
       </div>
     );
@@ -582,6 +742,13 @@ export default function App() {
                 isFirst={idx === 0}
                 isLast={idx === activeProfile.sections.length - 1}
                 playback={playback}
+                draggingTrackId={dragState?.trackId ?? null}
+                dropTargetTrackId={dragState?.overTrackId ?? null}
+                isSectionDropTarget={
+                  dragState !== null &&
+                  dragState.overSectionId === section.id &&
+                  !dragState.overTrackId
+                }
                 onToggleCollapse={() => handleToggleCollapse(section.id)}
                 onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
                 onEditSection={() => setModal({ type: 'editSection', section })}
@@ -593,6 +760,7 @@ export default function App() {
                 onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
                 onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
                 onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
+                onStartDragTrack={(track, e) => handleStartDragTrack(section.id, track, e)}
                 onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
               />
             ))}
@@ -614,6 +782,17 @@ export default function App() {
       )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Floating ghost pill while dragging a track */}
+      {dragState && (
+        <div
+          className="pointer-events-none fixed z-50 flex max-w-[240px] -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-2xl border border-amber-400 bg-[#131926]/95 px-3.5 py-2.5 text-sm font-semibold text-amber-100 shadow-2xl backdrop-blur-md"
+          style={{ left: dragState.x, top: dragState.y }}
+        >
+          <GripVertical className="h-4 w-4 shrink-0 text-amber-400" />
+          <span className="truncate">{dragState.trackTitle}</span>
+        </div>
+      )}
 
       {/* Modals */}
       <TextPromptModal
