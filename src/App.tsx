@@ -496,8 +496,12 @@ export default function App() {
         onImportPackage={(file) => void handleImportPackage(file)}
       />
 
-      {/* Main Content Area (padded at bottom for fixed DJ Bar) */}
-      <main className="mx-auto max-w-7xl px-3.5 pb-48 pt-4 sm:px-5 lg:pb-36">
+      {/* Main Content Area (extra bottom padding only when DJ Bar is visible in Play Mode) */}
+      <main
+        className={`mx-auto max-w-7xl px-3.5 pt-4 sm:px-5 ${
+          editMode ? 'pb-12' : 'pb-48 lg:pb-36'
+        }`}
+      >
         {editMode && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
             <div className="flex items-center gap-2">
@@ -567,15 +571,17 @@ export default function App() {
         )}
       </main>
 
-      <DjBar
-        playback={playback}
-        onTogglePlayPause={() => audioEngine.togglePlayPause()}
-        onFadeOut={() => audioEngine.fadeOutAndStop()}
-        onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
-        onVolumeChange={handleVolumeChange}
-        onCrossfadeChange={handleCrossfadeChange}
-        onSeek={(sec) => audioEngine.seek(sec)}
-      />
+      {!editMode && (
+        <DjBar
+          playback={playback}
+          onTogglePlayPause={() => audioEngine.togglePlayPause()}
+          onFadeOut={() => audioEngine.fadeOutAndStop()}
+          onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
+          onVolumeChange={handleVolumeChange}
+          onCrossfadeChange={handleCrossfadeChange}
+          onSeek={(sec) => audioEngine.seek(sec)}
+        />
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 

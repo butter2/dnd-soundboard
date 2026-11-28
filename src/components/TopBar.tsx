@@ -80,31 +80,34 @@ export function TopBar({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* Import .dmdj */}
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              disabled={busyLabel !== null}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
-              title="Importovat balíček .dmdj"
-            >
-              <Upload className="h-4 w-4 text-sky-400" />
-              <span className="hidden sm:inline">Import</span>
-              <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
-            </button>
+            {/* Import & Export .dmdj (only in Edit Mode) */}
+            {editMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  disabled={busyLabel !== null}
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
+                  title="Importovat balíček .dmdj"
+                >
+                  <Upload className="h-4 w-4 text-sky-400" />
+                  <span className="hidden sm:inline">Import</span>
+                  <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
+                </button>
 
-            {/* Export .dmdj */}
-            <button
-              type="button"
-              onClick={onExportProfile}
-              disabled={busyLabel !== null || !activeProfileId}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
-              title="Exportovat aktivní profil jako balíček .dmdj"
-            >
-              <Download className="h-4 w-4 text-emerald-400" />
-              <span className="hidden sm:inline">Export</span>
-              <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={onExportProfile}
+                  disabled={busyLabel !== null || !activeProfileId}
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
+                  title="Exportovat aktivní profil jako balíček .dmdj"
+                >
+                  <Download className="h-4 w-4 text-emerald-400" />
+                  <span className="hidden sm:inline">Export</span>
+                  <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
+                </button>
+              </>
+            )}
 
             {/* Wake Lock toggle */}
             {wakeLockSupported && (
@@ -169,15 +172,17 @@ export function TopBar({
               );
             })}
 
-            <button
-              type="button"
-              onClick={onCreateProfile}
-              className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-400 transition hover:border-amber-500/60 hover:text-amber-300"
-              title="Nový profil / oneshot"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Nový profil</span>
-            </button>
+            {editMode && (
+              <button
+                type="button"
+                onClick={onCreateProfile}
+                className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-400 transition hover:border-amber-500/60 hover:text-amber-300"
+                title="Nový profil / oneshot"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Nový profil</span>
+              </button>
+            )}
           </div>
 
           {/* Active profile edit actions */}

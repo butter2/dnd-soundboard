@@ -1,5 +1,59 @@
-node_modules
-dist
-dist-ssr
+# Závislosti a package manažery
+node_modules/
+.pnp
+.pnp.js
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Produkční buildy a Vite výstupy
+dist/
+dist-ssr/
 *.local
+
+# PWA a Service Worker artefakty (vite-plugin-pwa / Workbox)
+dev-dist/
+sw.js
+sw.js.map
+workbox-*.js
+workbox-*.js.map
+
+# TypeScript cache
+*.tsbuildinfo
+
+# Lokální proměnné prostředí a tajné klíče
+.env
+.env.*
+!.env.example
+
+# Testování a pokrytí kódu
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Cache nástrojů a linterů
+.eslintcache
+.stylelintcache
+.vite/
+.cache/
+
+# Editory a IDE (VS Code, Antigravity, JetBrains)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Operační systém
 .DS_Store
+Thumbs.db
+Desktop.ini
