@@ -35,11 +35,12 @@ export interface Profile {
   sections: Section[];
 }
 
-export type CrossfadeDuration = 0 | 2 | 4 | 6;
+export type CrossfadeDuration = 2 | 4 | 6;
 
 export interface AppSettings {
   activeProfileId: string | null;
   volume: number;
+  crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;
 }
 
@@ -82,5 +83,6 @@ export interface PlaybackState {
   duration: number;
   loop: boolean;
   volume: number;
+  crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;
 }

@@ -48,6 +48,7 @@ class DualDeckAudioEngine {
     duration: 0,
     loop: true,
     volume: 0.85,
+    crossfadeEnabled: true,
     crossfadeSec: 2,
   };
 
@@ -223,13 +224,13 @@ class DualDeckAudioEngine {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.setActionHandler('play', () => {
-        void this.resume();
+        void this.resume(false);
       });
       navigator.mediaSession.setActionHandler('pause', () => {
-        this.pause();
+        this.pause(true);
       });
       navigator.mediaSession.setActionHandler('stop', () => {
-        this.fadeOutAndStop();
+        this.pause(false);
       });
     } catch {
       // Some browsers don't support all Media Session actions
@@ -276,10 +277,15 @@ class DualDeckAudioEngine {
     };
   }
 
-  public setInitialSettings(volume: number, crossfadeSec: CrossfadeDuration): void {
+  public setInitialSettings(
+    volume: number,
+    crossfadeEnabled: boolean,
+    crossfadeSec: CrossfadeDuration,
+  ): void {
     this.state = {
       ...this.state,
       volume: clamp(volume, 0, 1),
+      crossfadeEnabled,
       crossfadeSec,
     };
     this.applyDeckVolume(this.decks[0]);
@@ -294,17 +300,19 @@ class DualDeckAudioEngine {
   ): Promise<void> {
     const active = this.getActiveDeck();
     const instant = options?.instant ?? false;
+    const useFade = !instant && this.state.crossfadeEnabled;
+    const fadeMs = this.state.crossfadeSec * 1000;
 
     // Clicking the currently loaded track toggles play/pause (or cancels fade-out)
     if (active.trackId === meta.trackId && active.objectUrl) {
       if (this.state.isFadingOut) {
         this.cancelFade(active);
         this.state = { ...this.state, isFadingOut: false, isPlaying: true };
-        if (instant) {
+        if (useFade) {
+          this.fadeDeck(active, active.gain, 1, Math.max(400, Math.round(fadeMs * (1 - active.gain))), 'fadeIn');
+        } else {
           active.gain = 1;
           this.applyDeckVolume(active);
-        } else {
-          this.fadeDeck(active, active.gain, 1, 500, 'fadeIn');
         }
         if (active.audio.paused) {
           await active.audio.play();
@@ -313,9 +321,9 @@ class DualDeckAudioEngine {
         return;
       }
       if (!active.audio.paused) {
-        this.pause();
+        this.pause(instant);
       } else {
-        await this.resume();
+        await this.resume(instant);
       }
       return;
     }
@@ -339,12 +347,7 @@ class DualDeckAudioEngine {
     incoming.audio.loop = meta.loop;
     incoming.audio.currentTime = 0;
 
-    const shouldCrossfade =
-      !instant &&
-      this.state.crossfadeSec > 0 &&
-      !outgoing.audio.paused &&
-      outgoing.trackId !== null;
-    const fadeMs = this.state.crossfadeSec * 1000;
+    const outgoingWasPlaying = !outgoing.audio.paused && outgoing.trackId !== null;
 
     // Switch active deck pointer before playing so events target incoming
     this.activeIdx = this.activeIdx === 0 ? 1 : 0;
@@ -367,19 +370,24 @@ class DualDeckAudioEngine {
     this.updateMediaSessionMetadata(meta);
     this.emit();
 
-    if (shouldCrossfade) {
+    if (useFade) {
       incoming.gain = 0;
       this.applyDeckVolume(incoming);
       await incoming.audio.play();
       this.fadeDeck(incoming, 0, 1, fadeMs, 'fadeIn');
-      this.fadeDeck(outgoing, outgoing.gain, 0, fadeMs, 'fadeOut', () => {
-        outgoing.audio.pause();
-        try {
-          outgoing.audio.currentTime = 0;
-        } catch {
-          // Ignore
-        }
-      });
+
+      if (outgoingWasPlaying) {
+        this.fadeDeck(outgoing, outgoing.gain, 0, fadeMs, 'fadeOut', () => {
+          outgoing.audio.pause();
+          try {
+            outgoing.audio.currentTime = 0;
+          } catch {
+            // Ignore
+          }
+        });
+      } else {
+        this.stopDeckImmediately(outgoing);
+      }
     } else {
       this.stopDeckImmediately(outgoing);
       incoming.gain = 1;
@@ -391,23 +399,79 @@ class DualDeckAudioEngine {
     this.updateMediaSessionState('playing');
   }
 
-  public async resume(): Promise<void> {
+  public async resume(instant = false): Promise<void> {
     const active = this.getActiveDeck();
     if (!active.trackId || !active.objectUrl) return;
     this.cancelFade(active);
-    active.gain = 1;
-    this.applyDeckVolume(active);
-    await active.audio.play();
-    this.state = { ...this.state, isPlaying: true, isFadingOut: false };
-    this.startProgressPolling();
-    this.updateMediaSessionState('playing');
-    this.emit();
+
+    const useFade = !instant && this.state.crossfadeEnabled;
+    if (useFade) {
+      const startGain = active.audio.paused ? 0 : active.gain;
+      active.gain = startGain;
+      this.applyDeckVolume(active);
+      if (active.audio.paused) {
+        await active.audio.play();
+      }
+      this.state = { ...this.state, isPlaying: true, isFadingOut: false };
+      this.startProgressPolling();
+      this.updateMediaSessionState('playing');
+      this.emit();
+      this.fadeDeck(active, startGain, 1, this.state.crossfadeSec * 1000, 'fadeIn');
+    } else {
+      active.gain = 1;
+      this.applyDeckVolume(active);
+      await active.audio.play();
+      this.state = { ...this.state, isPlaying: true, isFadingOut: false };
+      this.startProgressPolling();
+      this.updateMediaSessionState('playing');
+      this.emit();
+    }
   }
 
-  public pause(): void {
+  public pause(instant = false): void {
     const active = this.getActiveDeck();
+    const other = this.getInactiveDeck();
+
+    if (!instant && this.state.crossfadeEnabled) {
+      if (other.audio && !other.audio.paused) {
+        this.fadeDeck(other, other.gain, 0, 600, 'fadeOut', () => {
+          other.audio.pause();
+        });
+      }
+
+      if (!active.trackId || active.audio.paused) {
+        this.state = { ...this.state, isPlaying: false, isFadingOut: false };
+        this.stopProgressPolling();
+        this.updateMediaSessionState('paused');
+        this.emit();
+        return;
+      }
+
+      this.state = { ...this.state, isFadingOut: true };
+      this.emit();
+
+      this.fadeDeck(active, active.gain, 0, this.state.crossfadeSec * 1000, 'fadeOut', () => {
+        active.audio.pause();
+        const pausedAt = Number.isFinite(active.audio.currentTime) ? active.audio.currentTime : 0;
+        active.gain = 1;
+        this.applyDeckVolume(active);
+        this.state = {
+          ...this.state,
+          isPlaying: false,
+          isFadingOut: false,
+          currentTime: pausedAt,
+        };
+        this.stopProgressPolling();
+        this.updateMediaSessionState('paused');
+        this.emit();
+      });
+      return;
+    }
+
     this.cancelFade(active);
     active.audio.pause();
+    active.gain = 1;
+    this.applyDeckVolume(active);
     this.state = { ...this.state, isPlaying: false, isFadingOut: false };
     this.stopProgressPolling();
     this.updateMediaSessionState('paused');
@@ -417,50 +481,10 @@ class DualDeckAudioEngine {
   public togglePlayPause(): void {
     if (!this.state.trackId) return;
     if (this.state.isPlaying && !this.state.isFadingOut) {
-      this.pause();
+      this.pause(false);
     } else {
-      void this.resume();
+      void this.resume(false);
     }
-  }
-
-  public fadeOutAndStop(): void {
-    const active = this.getActiveDeck();
-    const other = this.getInactiveDeck();
-
-    if (other.audio && !other.audio.paused) {
-      this.fadeDeck(other, other.gain, 0, 800, 'fadeOut', () => {
-        other.audio.pause();
-      });
-    }
-
-    if (!active.trackId || active.audio.paused) {
-      this.state = { ...this.state, isPlaying: false, isFadingOut: false };
-      this.stopProgressPolling();
-      this.updateMediaSessionState('paused');
-      this.emit();
-      return;
-    }
-
-    // Use at least 2s for smooth fade-out even when crossfade is set to 0
-    const fadeSec = this.state.crossfadeSec > 0 ? this.state.crossfadeSec : 2;
-    this.state = { ...this.state, isFadingOut: true };
-    this.emit();
-
-    this.fadeDeck(active, active.gain, 0, fadeSec * 1000, 'fadeOut', () => {
-      active.audio.pause();
-      const pausedAt = Number.isFinite(active.audio.currentTime) ? active.audio.currentTime : 0;
-      active.gain = 1;
-      this.applyDeckVolume(active);
-      this.state = {
-        ...this.state,
-        isPlaying: false,
-        isFadingOut: false,
-        currentTime: pausedAt,
-      };
-      this.stopProgressPolling();
-      this.updateMediaSessionState('paused');
-      this.emit();
-    });
   }
 
   public restart(): void {
@@ -538,6 +562,11 @@ class DualDeckAudioEngine {
         this.applyDeckVolume(deck);
       }
     }
+  }
+
+  public setCrossfadeEnabled(enabled: boolean): void {
+    this.state = { ...this.state, crossfadeEnabled: enabled };
+    this.emit();
   }
 
   public setCrossfade(sec: CrossfadeDuration): void {

@@ -127,14 +127,31 @@ export async function deleteAudioBlobs(audioIds: string[]): Promise<void> {
 
 export async function loadSettings(): Promise<AppSettings> {
   const db = await getDb();
-  const saved = await db.get('meta', SETTINGS_KEY);
-  return (
-    saved ?? {
+  const saved = (await db.get('meta', SETTINGS_KEY)) as
+    | (Omit<Partial<AppSettings>, 'crossfadeSec'> & { crossfadeSec?: number })
+    | undefined;
+
+  if (!saved) {
+    return {
       activeProfileId: null,
       volume: 0.85,
+      crossfadeEnabled: true,
       crossfadeSec: 2,
-    }
-  );
+    };
+  }
+
+  // Migrate legacy crossfadeSec === 0 to crossfadeEnabled: false
+  const legacyDisabled = saved.crossfadeSec === 0;
+  const normalizedSec =
+    saved.crossfadeSec === 4 || saved.crossfadeSec === 6 ? saved.crossfadeSec : 2;
+
+  return {
+    activeProfileId: saved.activeProfileId ?? null,
+    volume: typeof saved.volume === 'number' ? saved.volume : 0.85,
+    crossfadeEnabled:
+      typeof saved.crossfadeEnabled === 'boolean' ? saved.crossfadeEnabled : !legacyDisabled,
+    crossfadeSec: normalizedSec,
+  };
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {

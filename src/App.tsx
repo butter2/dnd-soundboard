@@ -80,7 +80,11 @@ export default function App() {
         ]);
         if (cancelled) return;
 
-        audioEngine.setInitialSettings(settings.volume, settings.crossfadeSec);
+        audioEngine.setInitialSettings(
+          settings.volume,
+          settings.crossfadeEnabled,
+          settings.crossfadeSec,
+        );
         setProfiles(loadedProfiles);
 
         const initialActive =
@@ -106,10 +110,16 @@ export default function App() {
 
   // Persist active profile & audio settings
   const persistSettings = useCallback(
-    (nextActiveId: string | null, volume: number, crossfadeSec: CrossfadeDuration) => {
+    (
+      nextActiveId: string | null,
+      volume: number,
+      crossfadeEnabled: boolean,
+      crossfadeSec: CrossfadeDuration,
+    ) => {
       void saveSettings({
         activeProfileId: nextActiveId,
         volume,
+        crossfadeEnabled,
         crossfadeSec,
       });
     },
@@ -158,7 +168,7 @@ export default function App() {
   // Profile handlers
   const handleSelectProfile = (id: string) => {
     setActiveProfileId(id);
-    persistSettings(id, playback.volume, playback.crossfadeSec);
+    persistSettings(id, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
   };
 
   const handleCreateProfile = async (name: string) => {
@@ -176,7 +186,7 @@ export default function App() {
     await saveProfile(newProfile);
     setProfiles((prev) => [...prev, newProfile]);
     setActiveProfileId(newProfile.id);
-    persistSettings(newProfile.id, playback.volume, playback.crossfadeSec);
+    persistSettings(newProfile.id, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
     setEditMode(true);
     setModal({ type: 'none' });
     pushToast('success', `Profil „${name}“ byl vytvořen.`);
@@ -201,7 +211,7 @@ export default function App() {
     setProfiles(remaining);
     const nextId = remaining[0]?.id ?? null;
     setActiveProfileId(nextId);
-    persistSettings(nextId, playback.volume, playback.crossfadeSec);
+    persistSettings(nextId, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
     setModal({ type: 'none' });
     pushToast('info', `Profil „${profile.name}“ byl smazán.`);
   };
@@ -425,12 +435,18 @@ export default function App() {
   // DJ Bar handlers
   const handleVolumeChange = (volume: number) => {
     audioEngine.setVolume(volume);
-    persistSettings(activeProfileId, volume, playback.crossfadeSec);
+    persistSettings(activeProfileId, volume, playback.crossfadeEnabled, playback.crossfadeSec);
+  };
+
+  const handleToggleCrossfade = () => {
+    const next = !playback.crossfadeEnabled;
+    audioEngine.setCrossfadeEnabled(next);
+    persistSettings(activeProfileId, playback.volume, next, playback.crossfadeSec);
   };
 
   const handleCrossfadeChange = (sec: CrossfadeDuration) => {
     audioEngine.setCrossfade(sec);
-    persistSettings(activeProfileId, playback.volume, sec);
+    persistSettings(activeProfileId, playback.volume, playback.crossfadeEnabled, sec);
   };
 
   // .dmdj Export / Import
@@ -459,7 +475,7 @@ export default function App() {
       });
       setProfiles((prev) => [...prev, profile]);
       setActiveProfileId(profile.id);
-      persistSettings(profile.id, playback.volume, playback.crossfadeSec);
+      persistSettings(profile.id, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
       setEditMode(false);
       pushToast(
         'success',
@@ -589,10 +605,10 @@ export default function App() {
           playback={playback}
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
           onRestart={() => audioEngine.restart()}
-          onFadeOut={() => audioEngine.fadeOutAndStop()}
           onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
-          onVolumeChange={handleVolumeChange}
+          onToggleCrossfade={handleToggleCrossfade}
           onCrossfadeChange={handleCrossfadeChange}
+          onVolumeChange={handleVolumeChange}
           onSeek={(sec) => audioEngine.seek(sec)}
         />
       )}
