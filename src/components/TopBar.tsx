@@ -59,7 +59,7 @@ export function TopBar({
       <input
         ref={importInputRef}
         type="file"
-        accept=".dmdj,.zip,application/zip,application/octet-stream,*/*"
+        accept=".dmdj,application/octet-stream"
         onChange={handleImportChange}
         className="hidden"
       />

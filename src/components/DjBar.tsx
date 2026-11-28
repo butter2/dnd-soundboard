@@ -2,6 +2,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RotateCcw,
   Volume2,
   VolumeX,
   Wind,
@@ -13,6 +14,7 @@ import { formatTime } from '../utils/format';
 interface DjBarProps {
   playback: PlaybackState;
   onTogglePlayPause: () => void;
+  onRestart: () => void;
   onFadeOut: () => void;
   onToggleLoop: () => void;
   onVolumeChange: (volume: number) => void;
@@ -30,6 +32,7 @@ const CROSSFADE_OPTIONS: { value: CrossfadeDuration; label: string }[] = [
 export function DjBar({
   playback,
   onTogglePlayPause,
+  onRestart,
   onFadeOut,
   onToggleLoop,
   onVolumeChange,
@@ -87,8 +90,19 @@ export function DjBar({
             </div>
           </div>
 
-          {/* Primary Transport: Play/Pause + Fade Out + Loop */}
+          {/* Primary Transport: Restart + Play/Pause + Fade Pause + Loop */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onRestart}
+              disabled={!hasTrack}
+              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white active:scale-95 disabled:opacity-35"
+              title="Vrátit skladbu na začátek"
+              aria-label="Vrátit skladbu na začátek"
+            >
+              <RotateCcw className="h-5 w-5" />
+            </button>
+
             <button
               type="button"
               onClick={onTogglePlayPause}
@@ -108,7 +122,7 @@ export function DjBar({
               onClick={onFadeOut}
               disabled={!hasTrack || (!playback.isPlaying && !playback.isFadingOut)}
               className="flex h-12 items-center gap-2 rounded-2xl border border-red-500/40 bg-red-950/60 px-4 text-sm font-bold text-red-200 transition hover:bg-red-900/70 active:scale-95 disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-600"
-              title="Plynule ztišit a zastavit hudbu (Fade out)"
+              title="Plynule ztišit a pozastavit hudbu (Fade out)"
             >
               <Wind className="h-4 w-4" />
               <span>{playback.isFadingOut ? 'Ztišuji…' : 'Ztišit'}</span>

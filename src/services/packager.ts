@@ -84,8 +84,17 @@ export async function importProfileFromDmdj(
   existingNames: string[],
   onProgress?: (percent: number) => void,
 ): Promise<{ profile: Profile; importedTracks: number }> {
+  if (!file.name.toLowerCase().endsWith('.dmdj')) {
+    throw new Error('Neplatný soubor. Vyber prosím balíček s příponou .dmdj.');
+  }
+
   onProgress?.(5);
-  const zip = await JSZip.loadAsync(file);
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(file);
+  } catch {
+    throw new Error('Soubor .dmdj je poškozený nebo nemá platný formát balíčku.');
+  }
 
   const manifestEntry = zip.file('manifest.json');
   if (!manifestEntry) {

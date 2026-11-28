@@ -337,6 +337,7 @@ export default function App() {
           duration: track.duration,
         },
         blob,
+        { instant: editMode },
       );
     } catch (err) {
       console.error('Playback error:', err);
@@ -587,6 +588,7 @@ export default function App() {
         <DjBar
           playback={playback}
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
+          onRestart={() => audioEngine.restart()}
           onFadeOut={() => audioEngine.fadeOutAndStop()}
           onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
           onVolumeChange={handleVolumeChange}

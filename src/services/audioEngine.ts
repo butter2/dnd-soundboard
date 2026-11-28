@@ -287,15 +287,25 @@ class DualDeckAudioEngine {
     this.emit();
   }
 
-  public async playTrack(meta: PlayTrackMeta, blob: Blob): Promise<void> {
+  public async playTrack(
+    meta: PlayTrackMeta,
+    blob: Blob,
+    options?: { instant?: boolean },
+  ): Promise<void> {
     const active = this.getActiveDeck();
+    const instant = options?.instant ?? false;
 
     // Clicking the currently loaded track toggles play/pause (or cancels fade-out)
     if (active.trackId === meta.trackId && active.objectUrl) {
       if (this.state.isFadingOut) {
         this.cancelFade(active);
         this.state = { ...this.state, isFadingOut: false, isPlaying: true };
-        this.fadeDeck(active, active.gain, 1, 500, 'fadeIn');
+        if (instant) {
+          active.gain = 1;
+          this.applyDeckVolume(active);
+        } else {
+          this.fadeDeck(active, active.gain, 1, 500, 'fadeIn');
+        }
         if (active.audio.paused) {
           await active.audio.play();
         }
@@ -330,7 +340,10 @@ class DualDeckAudioEngine {
     incoming.audio.currentTime = 0;
 
     const shouldCrossfade =
-      this.state.crossfadeSec > 0 && !outgoing.audio.paused && outgoing.trackId !== null;
+      !instant &&
+      this.state.crossfadeSec > 0 &&
+      !outgoing.audio.paused &&
+      outgoing.trackId !== null;
     const fadeMs = this.state.crossfadeSec * 1000;
 
     // Switch active deck pointer before playing so events target incoming
@@ -435,23 +448,31 @@ class DualDeckAudioEngine {
 
     this.fadeDeck(active, active.gain, 0, fadeSec * 1000, 'fadeOut', () => {
       active.audio.pause();
-      try {
-        active.audio.currentTime = 0;
-      } catch {
-        // Ignore
-      }
+      const pausedAt = Number.isFinite(active.audio.currentTime) ? active.audio.currentTime : 0;
       active.gain = 1;
       this.applyDeckVolume(active);
       this.state = {
         ...this.state,
         isPlaying: false,
         isFadingOut: false,
-        currentTime: 0,
+        currentTime: pausedAt,
       };
       this.stopProgressPolling();
       this.updateMediaSessionState('paused');
       this.emit();
     });
+  }
+
+  public restart(): void {
+    const active = this.getActiveDeck();
+    if (!active.trackId) return;
+    try {
+      active.audio.currentTime = 0;
+      this.state = { ...this.state, currentTime: 0 };
+      this.emit();
+    } catch {
+      // Ignore if media not yet seekable
+    }
   }
 
   public stopIfTrackMatches(trackId: string): void {
