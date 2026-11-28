@@ -1,0 +1,143 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { AppSettings, Profile } from '../types';
+import { createId } from '../utils/format';
+
+interface SoundboardDB extends DBSchema {
+  profiles: {
+    key: string;
+    value: Profile;
+  };
+  audioBlobs: {
+    key: string;
+    value: Blob;
+  };
+  meta: {
+    key: string;
+    value: AppSettings;
+  };
+}
+
+const DB_NAME = 'dm-dj-pult-db';
+const DB_VERSION = 1;
+const SETTINGS_KEY = 'app-settings';
+
+let dbPromise: Promise<IDBPDatabase<SoundboardDB>> | null = null;
+
+function getDb(): Promise<IDBPDatabase<SoundboardDB>> {
+  if (!dbPromise) {
+    dbPromise = openDB<SoundboardDB>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('profiles')) {
+          db.createObjectStore('profiles', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('audioBlobs')) {
+          db.createObjectStore('audioBlobs');
+        }
+        if (!db.objectStoreNames.contains('meta')) {
+          db.createObjectStore('meta');
+        }
+      },
+    });
+  }
+  return dbPromise;
+}
+
+export function createStarterProfile(): Profile {
+  const now = Date.now();
+  return {
+    id: createId(),
+    name: 'Obecné',
+    createdAt: now,
+    updatedAt: now,
+    sections: [
+      {
+        id: createId(),
+        name: 'Boj',
+        color: 'crimson',
+        collapsed: false,
+        tracks: [],
+      },
+      {
+        id: createId(),
+        name: 'Hospoda & Město',
+        color: 'amber',
+        collapsed: false,
+        tracks: [],
+      },
+      {
+        id: createId(),
+        name: 'Cesta & Průzkum',
+        color: 'emerald',
+        collapsed: false,
+        tracks: [],
+      },
+    ],
+  };
+}
+
+export async function loadAllProfiles(): Promise<Profile[]> {
+  const db = await getDb();
+  const profiles = await db.getAll('profiles');
+  if (profiles.length === 0) {
+    const starter = createStarterProfile();
+    await db.put('profiles', starter);
+    return [starter];
+  }
+  return profiles.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function saveProfile(profile: Profile): Promise<void> {
+  const db = await getDb();
+  await db.put('profiles', { ...profile, updatedAt: Date.now() });
+}
+
+export async function deleteProfileAndAudio(profile: Profile): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(['profiles', 'audioBlobs'], 'readwrite');
+  const audioIds = profile.sections.flatMap((s) => s.tracks.map((t) => t.audioId));
+  await Promise.all([
+    tx.objectStore('profiles').delete(profile.id),
+    ...audioIds.map((id) => tx.objectStore('audioBlobs').delete(id)),
+  ]);
+  await tx.done;
+}
+
+export async function saveAudioBlob(audioId: string, blob: Blob): Promise<void> {
+  const db = await getDb();
+  await db.put('audioBlobs', blob, audioId);
+}
+
+export async function getAudioBlob(audioId: string): Promise<Blob | undefined> {
+  const db = await getDb();
+  return db.get('audioBlobs', audioId);
+}
+
+export async function deleteAudioBlob(audioId: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('audioBlobs', audioId);
+}
+
+export async function deleteAudioBlobs(audioIds: string[]): Promise<void> {
+  if (audioIds.length === 0) return;
+  const db = await getDb();
+  const tx = db.transaction('audioBlobs', 'readwrite');
+  await Promise.all(audioIds.map((id) => tx.store.delete(id)));
+  await tx.done;
+}
+
+export async function loadSettings(): Promise<AppSettings> {
+  const db = await getDb();
+  const saved = await db.get('meta', SETTINGS_KEY);
+  return (
+    saved ?? {
+      activeProfileId: null,
+      volume: 0.85,
+      crossfadeSec: 2,
+    }
+  );
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  const db = await getDb();
+  await db.put('meta', settings, SETTINGS_KEY);
+}

@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    background-color: #0b0e14;
+    color: #f1f5f9;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+/* Touch-friendly custom range slider */
+input[type='range'].dj-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].dj-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: #1e293b;
+}
+
+input[type='range'].dj-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 2px solid #0b0e14;
+  margin-top: -7px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].dj-slider:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+input[type='range'].dj-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: #1e293b;
+}
+
+input[type='range'].dj-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 2px solid #0b0e14;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Subtle equalizer bars animation for active track */
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar-1 {
+  animation: eq-bounce 0.75s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-2 {
+  animation: eq-bounce 0.6s ease-in-out 0.15s infinite;
+  transform-origin: bottom;
+}
+
+.eq-bar-3 {
+  animation: eq-bounce 0.85s ease-in-out 0.3s infinite;
+  transform-origin: bottom;
+}
+
+/* Hide horizontal scrollbar on profile tabs while keeping scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

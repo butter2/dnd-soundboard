@@ -1,0 +1,180 @@
+import JSZip from 'jszip';
+import type { DmdjManifest, Profile, Section, Track } from '../types';
+import { isValidSectionColor } from '../utils/colors';
+import { createId, extractExtension, readAudioDuration, slugifyFileName } from '../utils/format';
+import { getAudioBlob, saveAudioBlob, saveProfile } from './db';
+
+export async function exportProfileToDmdj(
+  profile: Profile,
+  onProgress?: (percent: number) => void,
+): Promise<{ fileName: string; size: number }> {
+  const zip = new JSZip();
+
+  const manifestSections: DmdjManifest['profile']['sections'] = [];
+
+  for (const section of profile.sections) {
+    const manifestTracks = [];
+    for (const track of section.tracks) {
+      const blob = await getAudioBlob(track.audioId);
+      if (!blob) {
+        continue;
+      }
+      const ext = extractExtension(track.fileName, track.mimeType || blob.type);
+      const audioPath = `audio/${track.audioId}.${ext}`;
+      zip.file(audioPath, blob, { compression: 'STORE' });
+
+      manifestTracks.push({
+        title: track.title,
+        fileName: track.fileName,
+        mimeType: track.mimeType || blob.type || 'audio/mpeg',
+        duration: track.duration,
+        loop: track.loop,
+        audioPath,
+      });
+    }
+
+    manifestSections.push({
+      name: section.name,
+      color: section.color,
+      tracks: manifestTracks,
+    });
+  }
+
+  const manifest: DmdjManifest = {
+    format: 'dmdj',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile: {
+      name: profile.name,
+      sections: manifestSections,
+    },
+  };
+
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
+    compression: 'DEFLATE',
+  });
+
+  const archiveBlob = await zip.generateAsync(
+    {
+      type: 'blob',
+      compression: 'STORE',
+      mimeType: 'application/octet-stream',
+    },
+    (metadata) => {
+      onProgress?.(Math.round(metadata.percent));
+    },
+  );
+
+  const fileName = `${slugifyFileName(profile.name)}.dmdj`;
+  const url = URL.createObjectURL(archiveBlob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+  return { fileName, size: archiveBlob.size };
+}
+
+export async function importProfileFromDmdj(
+  file: File,
+  existingNames: string[],
+  onProgress?: (percent: number) => void,
+): Promise<{ profile: Profile; importedTracks: number }> {
+  onProgress?.(5);
+  const zip = await JSZip.loadAsync(file);
+
+  const manifestEntry = zip.file('manifest.json');
+  if (!manifestEntry) {
+    throw new Error('Soubor není platný .dmdj balíček (chybí manifest.json).');
+  }
+
+  const manifestText = await manifestEntry.async('text');
+  let manifest: DmdjManifest;
+  try {
+    manifest = JSON.parse(manifestText) as DmdjManifest;
+  } catch {
+    throw new Error('Soubor manifest.json v balíčku je poškozený.');
+  }
+
+  if (manifest.format !== 'dmdj' || !manifest.profile || !Array.isArray(manifest.profile.sections)) {
+    throw new Error('Nepodporovaný formát balíčku.');
+  }
+
+  const totalTracks = manifest.profile.sections.reduce(
+    (sum, s) => sum + (Array.isArray(s.tracks) ? s.tracks.length : 0),
+    0,
+  );
+  let processedTracks = 0;
+
+  const sections: Section[] = [];
+
+  for (const rawSection of manifest.profile.sections) {
+    const tracks: Track[] = [];
+    const rawTracks = Array.isArray(rawSection.tracks) ? rawSection.tracks : [];
+
+    for (const rawTrack of rawTracks) {
+      const audioEntry = zip.file(rawTrack.audioPath);
+      if (audioEntry) {
+        const rawBlob = await audioEntry.async('blob');
+        const mimeType = rawTrack.mimeType || 'audio/mpeg';
+        const typedBlob = new Blob([rawBlob], { type: mimeType });
+        const audioId = createId();
+        await saveAudioBlob(audioId, typedBlob);
+
+        const duration =
+          rawTrack.duration && rawTrack.duration > 0
+            ? rawTrack.duration
+            : await readAudioDuration(typedBlob);
+
+        tracks.push({
+          id: createId(),
+          title: rawTrack.title || rawTrack.fileName || 'Skladba',
+          fileName: rawTrack.fileName || 'audio.mp3',
+          mimeType,
+          duration,
+          loop: rawTrack.loop ?? true,
+          audioId,
+        });
+      }
+
+      processedTracks += 1;
+      if (totalTracks > 0) {
+        onProgress?.(10 + Math.round((processedTracks / totalTracks) * 85));
+      }
+    }
+
+    sections.push({
+      id: createId(),
+      name: rawSection.name || 'Sekce',
+      color: isValidSectionColor(rawSection.color) ? rawSection.color : 'slate',
+      collapsed: false,
+      tracks,
+    });
+  }
+
+  let profileName = (manifest.profile.name || 'Importovaný balíček').trim();
+  if (existingNames.includes(profileName)) {
+    let suffix = 2;
+    while (existingNames.includes(`${profileName} (${suffix})`)) {
+      suffix += 1;
+    }
+    profileName = `${profileName} (${suffix})`;
+  }
+
+  const now = Date.now();
+  const profile: Profile = {
+    id: createId(),
+    name: profileName,
+    createdAt: now,
+    updatedAt: now,
+    sections,
+  };
+
+  await saveProfile(profile);
+  onProgress?.(100);
+
+  return { profile, importedTracks: processedTracks };
+}

@@ -1,0 +1,192 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Pencil,
+  Play,
+  Repeat,
+  Trash2,
+} from 'lucide-react';
+import type { SectionColor, Track } from '../types';
+import { SECTION_THEMES } from '../utils/colors';
+import { extractFormatLabel, formatTime } from '../utils/format';
+
+interface TrackTileProps {
+  track: Track;
+  sectionColor: SectionColor;
+  isActive: boolean;
+  isPlaying: boolean;
+  isFadingOut: boolean;
+  progress: number;
+  editMode: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  onPlay: () => void;
+  onRename: () => void;
+  onToggleLoop: () => void;
+  onMoveLeft: () => void;
+  onMoveRight: () => void;
+  onDelete: () => void;
+}
+
+export function TrackTile({
+  track,
+  sectionColor,
+  isActive,
+  isPlaying,
+  isFadingOut,
+  progress,
+  editMode,
+  isFirst,
+  isLast,
+  onPlay,
+  onRename,
+  onToggleLoop,
+  onMoveLeft,
+  onMoveRight,
+  onDelete,
+}: TrackTileProps) {
+  const theme = SECTION_THEMES[sectionColor];
+  const formatLabel = extractFormatLabel(track.fileName, track.mimeType);
+
+  return (
+    <div
+      className={`group relative overflow-hidden rounded-2xl border transition-all duration-150 ${
+        isActive
+          ? `${theme.tileActiveBorder} ${theme.tileActiveBg} ${theme.tileActiveGlow}`
+          : 'border-slate-800/90 bg-[#141a26] hover:border-slate-700 hover:bg-[#192130]'
+      }`}
+    >
+      {/* Main clickable play surface */}
+      <button
+        type="button"
+        onClick={onPlay}
+        className="flex min-h-[88px] w-full flex-col justify-between p-3.5 text-left active:scale-[0.99]"
+      >
+        <div className="flex w-full items-start justify-between gap-2.5">
+          <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-slate-100">
+            {track.title}
+          </span>
+
+          {/* Playing / Paused / Play status indicator */}
+          <div
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
+              isActive
+                ? `${theme.badgeBg} ${theme.badgeText}`
+                : 'bg-slate-800/80 text-slate-400 group-hover:bg-slate-700/80 group-hover:text-slate-200'
+            }`}
+          >
+            {isActive && isPlaying && !isFadingOut ? (
+              <div className="flex h-4 items-end gap-0.5" aria-label="Hraje">
+                <span className={`eq-bar-1 h-4 w-1 rounded-full ${theme.accentBar}`} />
+                <span className={`eq-bar-2 h-4 w-1 rounded-full ${theme.accentBar}`} />
+                <span className={`eq-bar-3 h-4 w-1 rounded-full ${theme.accentBar}`} />
+              </div>
+            ) : isActive && !isPlaying ? (
+              <Pause className="h-4 w-4" />
+            ) : (
+              <Play className="ml-0.5 h-4 w-4" />
+            )}
+          </div>
+        </div>
+
+        <div className="mt-2.5 flex w-full items-center justify-between gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-md bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-slate-300">
+              {formatLabel}
+            </span>
+            {track.duration > 0 && (
+              <span className="tabular-nums text-slate-400">{formatTime(track.duration)}</span>
+            )}
+            {isActive && isFadingOut && (
+              <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                Ztišuji…
+              </span>
+            )}
+          </div>
+
+          <span
+            className={`flex items-center gap-1 text-[11px] ${
+              track.loop ? 'text-amber-400/90' : 'text-slate-600'
+            }`}
+            title={track.loop ? 'Výchozí smyčka zapnuta' : 'Přehrát jednou'}
+          >
+            <Repeat className="h-3.5 w-3.5" />
+          </span>
+        </div>
+      </button>
+
+      {/* Edit mode controls bar */}
+      {editMode && (
+        <div className="flex items-center justify-between border-t border-slate-800/80 bg-[#0d111a]/80 px-2 py-1.5">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onMoveLeft}
+              disabled={isFirst}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
+              title="Posunout dříve"
+              aria-label="Posunout dříve"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onMoveRight}
+              disabled={isLast}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 disabled:opacity-25"
+              title="Posunout později"
+              aria-label="Posunout později"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleLoop}
+              className={`rounded-lg p-1.5 transition ${
+                track.loop
+                  ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                  : 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'
+              }`}
+              title={track.loop ? 'Smyčka zapnuta (klepnutím vypneš)' : 'Smyčka vypnuta (klepnutím zapneš)'}
+              aria-label="Přepnout smyčku"
+            >
+              <Repeat className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onRename}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+              title="Přejmenovat skladbu"
+              aria-label="Přejmenovat skladbu"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400"
+              title="Smazat skladbu"
+              aria-label="Smazat skladbu"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Active playback progress bar at the bottom edge */}
+      {isActive && (
+        <div className="h-1 w-full bg-slate-900/90">
+          <div
+            className={`h-full transition-[width] duration-200 ${theme.progressFill}`}
+            style={{ width: `${Math.min(100, Math.max(0, progress * 100))}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

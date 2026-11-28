@@ -1,0 +1,84 @@
+export type SectionColor =
+  | 'crimson'
+  | 'emerald'
+  | 'amber'
+  | 'indigo'
+  | 'violet'
+  | 'cyan'
+  | 'rose'
+  | 'slate';
+
+export interface Track {
+  id: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  duration: number;
+  loop: boolean;
+  audioId: string;
+}
+
+export interface Section {
+  id: string;
+  name: string;
+  color: SectionColor;
+  collapsed: boolean;
+  tracks: Track[];
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  sections: Section[];
+}
+
+export type CrossfadeDuration = 0 | 2 | 4 | 6;
+
+export interface AppSettings {
+  activeProfileId: string | null;
+  volume: number;
+  crossfadeSec: CrossfadeDuration;
+}
+
+export interface DmdjManifestTrack {
+  title: string;
+  fileName: string;
+  mimeType: string;
+  duration: number;
+  loop: boolean;
+  audioPath: string;
+}
+
+export interface DmdjManifestSection {
+  name: string;
+  color: SectionColor;
+  tracks: DmdjManifestTrack[];
+}
+
+export interface DmdjManifest {
+  format: 'dmdj';
+  version: 1;
+  exportedAt: string;
+  profile: {
+    name: string;
+    sections: DmdjManifestSection[];
+  };
+}
+
+export interface PlaybackState {
+  trackId: string | null;
+  profileId: string | null;
+  sectionId: string | null;
+  trackTitle: string;
+  sectionName: string;
+  sectionColor: SectionColor | null;
+  isPlaying: boolean;
+  isFadingOut: boolean;
+  currentTime: number;
+  duration: number;
+  loop: boolean;
+  volume: number;
+  crossfadeSec: CrossfadeDuration;
+}

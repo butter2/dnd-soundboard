@@ -1,0 +1,684 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FolderPlus, Music2, Plus, Sparkles } from 'lucide-react';
+import { DjBar } from './components/DjBar';
+import { ConfirmModal, SectionModal, TextPromptModal } from './components/Modals';
+import { SectionCard } from './components/SectionCard';
+import { ToastContainer, type ToastMessage } from './components/Toast';
+import { TopBar } from './components/TopBar';
+import { useWakeLock } from './hooks/useWakeLock';
+import { audioEngine } from './services/audioEngine';
+import {
+  deleteAudioBlob,
+  deleteAudioBlobs,
+  deleteProfileAndAudio,
+  getAudioBlob,
+  loadAllProfiles,
+  loadSettings,
+  saveAudioBlob,
+  saveProfile,
+  saveSettings,
+} from './services/db';
+import { exportProfileToDmdj, importProfileFromDmdj } from './services/packager';
+import type {
+  CrossfadeDuration,
+  PlaybackState,
+  Profile,
+  Section,
+  SectionColor,
+  Track,
+} from './types';
+import { createId, formatBytes, readAudioDuration, titleFromFileName } from './utils/format';
+
+type ModalState =
+  | { type: 'none' }
+  | { type: 'createProfile' }
+  | { type: 'renameProfile'; profile: Profile }
+  | { type: 'deleteProfile'; profile: Profile }
+  | { type: 'createSection' }
+  | { type: 'editSection'; section: Section }
+  | { type: 'deleteSection'; section: Section }
+  | { type: 'renameTrack'; sectionId: string; track: Track }
+  | { type: 'deleteTrack'; sectionId: string; track: Track };
+
+export default function App() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editMode, setEditMode] = useState(false);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [modal, setModal] = useState<ModalState>({ type: 'none' });
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [playback, setPlayback] = useState<PlaybackState>(() => audioEngine.getState());
+
+  const wakeLock = useWakeLock();
+
+  const pushToast = useCallback((type: ToastMessage['type'], text: string) => {
+    const id = createId();
+    setToasts((prev) => [...prev, { id, type, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Subscribe to audio engine updates
+  useEffect(() => {
+    return audioEngine.subscribe(setPlayback);
+  }, []);
+
+  // Initial load from IndexedDB
+  useEffect(() => {
+    let cancelled = false;
+    async function init() {
+      try {
+        const [loadedProfiles, settings] = await Promise.all([
+          loadAllProfiles(),
+          loadSettings(),
+        ]);
+        if (cancelled) return;
+
+        audioEngine.setInitialSettings(settings.volume, settings.crossfadeSec);
+        setProfiles(loadedProfiles);
+
+        const initialActive =
+          loadedProfiles.find((p) => p.id === settings.activeProfileId) ?? loadedProfiles[0] ?? null;
+        setActiveProfileId(initialActive?.id ?? null);
+
+        // Start in edit mode on first launch when there are no tracks yet
+        const totalTracks =
+          initialActive?.sections.reduce((acc, s) => acc + s.tracks.length, 0) ?? 0;
+        if (totalTracks === 0) {
+          setEditMode(true);
+        }
+      } catch (err) {
+        console.error('Failed to load soundboard data:', err);
+        pushToast('error', 'Nepodařilo se načíst lokální databázi prohlížeče.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast]);
+
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) ?? null,
+    [profiles, activeProfileId],
+  );
+
+  // Persist active profile & audio settings
+  const persistSettings = useCallback(
+    (nextActiveId: string | null, volume: number, crossfadeSec: CrossfadeDuration) => {
+      void saveSettings({
+        activeProfileId: nextActiveId,
+        volume,
+        crossfadeSec,
+      });
+    },
+    [],
+  );
+
+  // Helper to update the active profile in state and IndexedDB
+  const updateActiveProfile = useCallback(
+    (updater: (profile: Profile) => Profile) => {
+      if (!activeProfileId) return;
+      setProfiles((prev) =>
+        prev.map((p) => {
+          if (p.id !== activeProfileId) return p;
+          const updated = { ...updater(p), updatedAt: Date.now() };
+          void saveProfile(updated);
+          return updated;
+        }),
+      );
+    },
+    [activeProfileId],
+  );
+
+  // Keyboard shortcut: Space toggles Play/Pause when not typing in an input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || modal.type !== 'none') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'BUTTON' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (audioEngine.getState().trackId) {
+        e.preventDefault();
+        audioEngine.togglePlayPause();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal.type]);
+
+  // Profile handlers
+  const handleSelectProfile = (id: string) => {
+    setActiveProfileId(id);
+    persistSettings(id, playback.volume, playback.crossfadeSec);
+  };
+
+  const handleCreateProfile = async (name: string) => {
+    const now = Date.now();
+    const newProfile: Profile = {
+      id: createId(),
+      name,
+      createdAt: now,
+      updatedAt: now,
+      sections: [
+        { id: createId(), name: 'Boj', color: 'crimson', collapsed: false, tracks: [] },
+        { id: createId(), name: 'Atmosféra', color: 'emerald', collapsed: false, tracks: [] },
+      ],
+    };
+    await saveProfile(newProfile);
+    setProfiles((prev) => [...prev, newProfile]);
+    setActiveProfileId(newProfile.id);
+    persistSettings(newProfile.id, playback.volume, playback.crossfadeSec);
+    setEditMode(true);
+    setModal({ type: 'none' });
+    pushToast('success', `Profil „${name}“ byl vytvořen.`);
+  };
+
+  const handleRenameProfile = (profile: Profile, newName: string) => {
+    const updated = { ...profile, name: newName, updatedAt: Date.now() };
+    void saveProfile(updated);
+    setProfiles((prev) => prev.map((p) => (p.id === profile.id ? updated : p)));
+    setModal({ type: 'none' });
+  };
+
+  const handleDeleteProfile = async (profile: Profile) => {
+    if (profiles.length <= 1) return;
+    for (const section of profile.sections) {
+      for (const track of section.tracks) {
+        audioEngine.stopIfTrackMatches(track.id);
+      }
+    }
+    await deleteProfileAndAudio(profile);
+    const remaining = profiles.filter((p) => p.id !== profile.id);
+    setProfiles(remaining);
+    const nextId = remaining[0]?.id ?? null;
+    setActiveProfileId(nextId);
+    persistSettings(nextId, playback.volume, playback.crossfadeSec);
+    setModal({ type: 'none' });
+    pushToast('info', `Profil „${profile.name}“ byl smazán.`);
+  };
+
+  // Section handlers
+  const handleCreateSection = (name: string, color: SectionColor) => {
+    const newSection: Section = {
+      id: createId(),
+      name,
+      color,
+      collapsed: false,
+      tracks: [],
+    };
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: [...p.sections, newSection],
+    }));
+    setModal({ type: 'none' });
+  };
+
+  const handleEditSection = (section: Section, name: string, color: SectionColor) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) => (s.id === section.id ? { ...s, name, color } : s)),
+    }));
+    setModal({ type: 'none' });
+  };
+
+  const handleToggleCollapse = (sectionId: string) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) => (s.id === sectionId ? { ...s, collapsed: !s.collapsed } : s)),
+    }));
+  };
+
+  const handleMoveSection = (sectionId: string, direction: -1 | 1) => {
+    updateActiveProfile((p) => {
+      const idx = p.sections.findIndex((s) => s.id === sectionId);
+      const target = idx + direction;
+      if (idx === -1 || target < 0 || target >= p.sections.length) return p;
+      const copy = [...p.sections];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return { ...p, sections: copy };
+    });
+  };
+
+  const handleDeleteSection = async (section: Section) => {
+    for (const track of section.tracks) {
+      audioEngine.stopIfTrackMatches(track.id);
+    }
+    await deleteAudioBlobs(section.tracks.map((t) => t.audioId));
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.filter((s) => s.id !== section.id),
+    }));
+    setModal({ type: 'none' });
+    pushToast('info', `Sekce „${section.name}“ byla smazána.`);
+  };
+
+  // Track handlers
+  const handleAddFilesToSection = async (sectionId: string, fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter(
+      (f) =>
+        f.type.startsWith('audio/') ||
+        /\.(mp3|ogg|m4a|wav|flac|webm|aac|opus)$/i.test(f.name),
+    );
+
+    if (files.length === 0) {
+      pushToast('error', 'Vyber prosím audio soubory (MP3, OGG, M4A, WAV…).');
+      return;
+    }
+
+    setBusyLabel(`Přidávám skladby (${files.length})…`);
+    try {
+      const newTracks: Track[] = [];
+      for (const file of files) {
+        const audioId = createId();
+        await saveAudioBlob(audioId, file);
+        const duration = await readAudioDuration(file);
+        newTracks.push({
+          id: createId(),
+          title: titleFromFileName(file.name),
+          fileName: file.name,
+          mimeType: file.type || 'audio/mpeg',
+          duration,
+          loop: true,
+          audioId,
+        });
+      }
+
+      updateActiveProfile((p) => ({
+        ...p,
+        sections: p.sections.map((s) =>
+          s.id === sectionId ? { ...s, collapsed: false, tracks: [...s.tracks, ...newTracks] } : s,
+        ),
+      }));
+
+      pushToast(
+        'success',
+        newTracks.length === 1
+          ? `Přidána skladba „${newTracks[0].title}“.`
+          : `Přidáno ${newTracks.length} skladeb.`,
+      );
+    } catch (err) {
+      console.error('Failed to add audio files:', err);
+      pushToast('error', 'Nepodařilo se uložit některé audio soubory.');
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handlePlayTrack = async (section: Section, track: Track) => {
+    if (!activeProfile) return;
+    try {
+      const blob = await getAudioBlob(track.audioId);
+      if (!blob) {
+        pushToast('error', `Audio soubor pro „${track.title}“ nebyl nalezen.`);
+        return;
+      }
+      await audioEngine.playTrack(
+        {
+          trackId: track.id,
+          profileId: activeProfile.id,
+          profileName: activeProfile.name,
+          sectionId: section.id,
+          sectionName: section.name,
+          sectionColor: section.color,
+          trackTitle: track.title,
+          loop: track.loop,
+          duration: track.duration,
+        },
+        blob,
+      );
+    } catch (err) {
+      console.error('Playback error:', err);
+      pushToast('error', 'Nepodařilo se spustit přehrávání skladby.');
+    }
+  };
+
+  const handleRenameTrack = (sectionId: string, track: Track, newTitle: string) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, title: newTitle } : t)),
+            }
+          : s,
+      ),
+    }));
+    setModal({ type: 'none' });
+  };
+
+  const handleToggleTrackLoop = (sectionId: string, track: Track) => {
+    const nextLoop = !track.loop;
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, loop: nextLoop } : t)),
+            }
+          : s,
+      ),
+    }));
+    if (playback.trackId === track.id) {
+      audioEngine.setLoop(nextLoop);
+    }
+  };
+
+  const handleMoveTrack = (sectionId: string, trackId: string, direction: -1 | 1) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) => {
+        if (s.id !== sectionId) return s;
+        const idx = s.tracks.findIndex((t) => t.id === trackId);
+        const target = idx + direction;
+        if (idx === -1 || target < 0 || target >= s.tracks.length) return s;
+        const copy = [...s.tracks];
+        const [item] = copy.splice(idx, 1);
+        copy.splice(target, 0, item);
+        return { ...s, tracks: copy };
+      }),
+    }));
+  };
+
+  const handleDeleteTrack = async (sectionId: string, track: Track) => {
+    audioEngine.stopIfTrackMatches(track.id);
+    await deleteAudioBlob(track.audioId);
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId ? { ...s, tracks: s.tracks.filter((t) => t.id !== track.id) } : s,
+      ),
+    }));
+    setModal({ type: 'none' });
+  };
+
+  // DJ Bar handlers
+  const handleVolumeChange = (volume: number) => {
+    audioEngine.setVolume(volume);
+    persistSettings(activeProfileId, volume, playback.crossfadeSec);
+  };
+
+  const handleCrossfadeChange = (sec: CrossfadeDuration) => {
+    audioEngine.setCrossfade(sec);
+    persistSettings(activeProfileId, playback.volume, sec);
+  };
+
+  // .dmdj Export / Import
+  const handleExportProfile = async () => {
+    if (!activeProfile) return;
+    setBusyLabel('Balím .dmdj… 0%');
+    try {
+      const { fileName, size } = await exportProfileToDmdj(activeProfile, (pct) => {
+        setBusyLabel(`Balím .dmdj… ${pct}%`);
+      });
+      pushToast('success', `Exportováno jako ${fileName} (${formatBytes(size)}).`);
+    } catch (err) {
+      console.error('Export failed:', err);
+      pushToast('error', 'Export balíčku se nezdařil.');
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleImportPackage = async (file: File) => {
+    setBusyLabel('Importuji .dmdj… 0%');
+    try {
+      const existingNames = profiles.map((p) => p.name);
+      const { profile, importedTracks } = await importProfileFromDmdj(file, existingNames, (pct) => {
+        setBusyLabel(`Importuji .dmdj… ${pct}%`);
+      });
+      setProfiles((prev) => [...prev, profile]);
+      setActiveProfileId(profile.id);
+      persistSettings(profile.id, playback.volume, playback.crossfadeSec);
+      setEditMode(false);
+      pushToast(
+        'success',
+        `Balíček „${profile.name}“ importován (${importedTracks} skladeb).`,
+      );
+    } catch (err) {
+      console.error('Import failed:', err);
+      const message = err instanceof Error ? err.message : 'Import balíčku se nezdařil.';
+      pushToast('error', message);
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0b0e14] text-slate-400">
+        <div className="flex flex-col items-center gap-3">
+          <Music2 className="h-10 w-10 animate-pulse text-amber-400" />
+          <span className="text-sm font-medium">Načítám DM DJ Pult…</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0b0e14] text-slate-100">
+      <TopBar
+        profiles={profiles}
+        activeProfileId={activeProfileId}
+        editMode={editMode}
+        wakeLockSupported={wakeLock.supported}
+        wakeLockEnabled={wakeLock.enabled}
+        busyLabel={busyLabel}
+        onSelectProfile={handleSelectProfile}
+        onCreateProfile={() => setModal({ type: 'createProfile' })}
+        onRenameActiveProfile={() => {
+          if (activeProfile) setModal({ type: 'renameProfile', profile: activeProfile });
+        }}
+        onDeleteActiveProfile={() => {
+          if (activeProfile) setModal({ type: 'deleteProfile', profile: activeProfile });
+        }}
+        onToggleEditMode={() => setEditMode((v) => !v)}
+        onToggleWakeLock={() => void wakeLock.toggle()}
+        onExportProfile={() => void handleExportProfile()}
+        onImportPackage={(file) => void handleImportPackage(file)}
+      />
+
+      {/* Main Content Area (padded at bottom for fixed DJ Bar) */}
+      <main className="mx-auto max-w-7xl px-3.5 pb-48 pt-4 sm:px-5 lg:pb-36">
+        {editMode && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí. Před
+                hrou přepni zpět na <strong>Režim hry</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'createSection' })}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
+            >
+              <FolderPlus className="h-4 w-4" />
+              <span>Nová sekce</span>
+            </button>
+          </div>
+        )}
+
+        {activeProfile && activeProfile.sections.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-16 text-center">
+            <FolderPlus className="h-10 w-10 text-slate-500" />
+            <h2 className="mt-3 text-lg font-semibold text-slate-200">
+              Profil „{activeProfile.name}“ zatím nemá žádné sekce
+            </h2>
+            <p className="mt-1 max-w-md text-sm text-slate-400">
+              Vytvoř si sekce jako Boj, Hospoda nebo Kouzelný hvozd a nahraj do nich svoje MP3
+              skladby.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setEditMode(true);
+                setModal({ type: 'createSection' });
+              }}
+              className="mt-5 flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Vytvořit první sekci</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {activeProfile?.sections.map((section, idx) => (
+              <SectionCard
+                key={section.id}
+                section={section}
+                editMode={editMode}
+                isFirst={idx === 0}
+                isLast={idx === activeProfile.sections.length - 1}
+                playback={playback}
+                onToggleCollapse={() => handleToggleCollapse(section.id)}
+                onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
+                onEditSection={() => setModal({ type: 'editSection', section })}
+                onMoveSectionUp={() => handleMoveSection(section.id, -1)}
+                onMoveSectionDown={() => handleMoveSection(section.id, 1)}
+                onDeleteSection={() => setModal({ type: 'deleteSection', section })}
+                onPlayTrack={(track) => void handlePlayTrack(section, track)}
+                onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
+                onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
+                onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
+                onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
+              />
+            ))}
+          </div>
+        )}
+      </main>
+
+      <DjBar
+        playback={playback}
+        onTogglePlayPause={() => audioEngine.togglePlayPause()}
+        onFadeOut={() => audioEngine.fadeOutAndStop()}
+        onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
+        onVolumeChange={handleVolumeChange}
+        onCrossfadeChange={handleCrossfadeChange}
+        onSeek={(sec) => audioEngine.seek(sec)}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Modals */}
+      <TextPromptModal
+        open={modal.type === 'createProfile'}
+        title="Nový profil / oneshot"
+        label="Název profilu"
+        initialValue=""
+        placeholder="např. Oneshot: Kouzelný hvozd"
+        confirmLabel="Vytvořit"
+        onConfirm={(name) => void handleCreateProfile(name)}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <TextPromptModal
+        open={modal.type === 'renameProfile'}
+        title="Přejmenovat profil"
+        label="Nový název profilu"
+        initialValue={modal.type === 'renameProfile' ? modal.profile.name : ''}
+        confirmLabel="Uložit"
+        onConfirm={(name) => {
+          if (modal.type === 'renameProfile') handleRenameProfile(modal.profile, name);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <ConfirmModal
+        open={modal.type === 'deleteProfile'}
+        title="Smazat profil?"
+        message={
+          modal.type === 'deleteProfile'
+            ? `Opravdu chceš smazat profil „${modal.profile.name}“ včetně všech jeho sekcí a uložených audio souborů?`
+            : ''
+        }
+        onConfirm={() => {
+          if (modal.type === 'deleteProfile') void handleDeleteProfile(modal.profile);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <SectionModal
+        open={modal.type === 'createSection'}
+        title="Nová sekce"
+        initialName=""
+        initialColor="emerald"
+        confirmLabel="Vytvořit"
+        onConfirm={handleCreateSection}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <SectionModal
+        open={modal.type === 'editSection'}
+        title="Upravit sekci"
+        initialName={modal.type === 'editSection' ? modal.section.name : ''}
+        initialColor={modal.type === 'editSection' ? modal.section.color : 'slate'}
+        confirmLabel="Uložit"
+        onConfirm={(name, color) => {
+          if (modal.type === 'editSection') handleEditSection(modal.section, name, color);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <ConfirmModal
+        open={modal.type === 'deleteSection'}
+        title="Smazat sekci?"
+        message={
+          modal.type === 'deleteSection'
+            ? `Opravdu chceš smazat sekci „${modal.section.name}“ včetně ${modal.section.tracks.length} skladeb?`
+            : ''
+        }
+        onConfirm={() => {
+          if (modal.type === 'deleteSection') void handleDeleteSection(modal.section);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <TextPromptModal
+        open={modal.type === 'renameTrack'}
+        title="Přejmenovat skladbu"
+        label="Název skladby"
+        initialValue={modal.type === 'renameTrack' ? modal.track.title : ''}
+        placeholder="např. 1. Elwynn Forest"
+        confirmLabel="Uložit"
+        onConfirm={(title) => {
+          if (modal.type === 'renameTrack') handleRenameTrack(modal.sectionId, modal.track, title);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <ConfirmModal
+        open={modal.type === 'deleteTrack'}
+        title="Smazat skladbu?"
+        message={
+          modal.type === 'deleteTrack'
+            ? `Opravdu chceš smazat skladbu „${modal.track.title}“?`
+            : ''
+        }
+        onConfirm={() => {
+          if (modal.type === 'deleteTrack') void handleDeleteTrack(modal.sectionId, modal.track);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+    </div>
+  );
+}

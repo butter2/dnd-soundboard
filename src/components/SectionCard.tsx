@@ -1,0 +1,235 @@
+import { useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Music,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type { PlaybackState, Section, Track } from '../types';
+import { SECTION_THEMES } from '../utils/colors';
+import { TrackTile } from './TrackTile';
+
+interface SectionCardProps {
+  section: Section;
+  editMode: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  playback: PlaybackState;
+  onToggleCollapse: () => void;
+  onAddFiles: (files: FileList | File[]) => void;
+  onEditSection: () => void;
+  onMoveSectionUp: () => void;
+  onMoveSectionDown: () => void;
+  onDeleteSection: () => void;
+  onPlayTrack: (track: Track) => void;
+  onRenameTrack: (track: Track) => void;
+  onToggleTrackLoop: (track: Track) => void;
+  onMoveTrack: (trackId: string, direction: -1 | 1) => void;
+  onDeleteTrack: (track: Track) => void;
+}
+
+export function SectionCard({
+  section,
+  editMode,
+  isFirst,
+  isLast,
+  playback,
+  onToggleCollapse,
+  onAddFiles,
+  onEditSection,
+  onMoveSectionUp,
+  onMoveSectionDown,
+  onDeleteSection,
+  onPlayTrack,
+  onRenameTrack,
+  onToggleTrackLoop,
+  onMoveTrack,
+  onDeleteTrack,
+}: SectionCardProps) {
+  const theme = SECTION_THEMES[section.color];
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      onAddFiles(e.target.files);
+      e.target.value = '';
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!editMode) return;
+    e.preventDefault();
+    setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!editMode) return;
+    e.preventDefault();
+    setIsDraggingOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      onAddFiles(e.dataTransfer.files);
+    }
+  };
+
+  return (
+    <section
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`overflow-hidden rounded-2xl border transition ${
+        isDraggingOver
+          ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/30'
+          : `${theme.headerBorder} bg-[#0f141e]`
+      }`}
+    >
+      {/* Hidden multi-file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.ogg,.m4a,.wav,.flac,.webm,.aac"
+        multiple
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* Section Header */}
+      <div className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 ${theme.headerBg}`}>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <span className={`h-6 w-1.5 shrink-0 rounded-full ${theme.accentBar}`} />
+          {section.collapsed ? (
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
+          )}
+          <h2 className="truncate text-base font-bold tracking-tight text-slate-100 sm:text-lg">
+            {section.name}
+          </h2>
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${theme.badgeBg} ${theme.badgeText}`}
+          >
+            {section.tracks.length}
+          </span>
+        </button>
+
+        {editMode && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Přidat hudbu</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onMoveSectionUp}
+              disabled={isFirst}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100 disabled:opacity-25"
+              title="Posunout sekci nahoru"
+              aria-label="Posunout sekci nahoru"
+            >
+              <ChevronUp className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onMoveSectionDown}
+              disabled={isLast}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100 disabled:opacity-25"
+              title="Posunout sekci dolů"
+              aria-label="Posunout sekci dolů"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onEditSection}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100"
+              title="Upravit sekci"
+              aria-label="Upravit sekci"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteSection}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400"
+              title="Smazat sekci"
+              aria-label="Smazat sekci"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Tracks Grid */}
+      {!section.collapsed && (
+        <div className="p-3.5">
+          {section.tracks.length === 0 ? (
+            editMode ? (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700/90 bg-[#0b0e14]/60 px-4 py-7 text-center text-slate-400 transition hover:border-amber-500/60 hover:text-slate-200"
+              >
+                <Upload className="h-6 w-6 text-amber-400/80" />
+                <span className="text-sm font-medium">
+                  Přetáhni sem audio soubory (MP3, OGG, M4A, WAV) nebo klepni pro výběr
+                </span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2.5 rounded-xl bg-[#0b0e14]/50 px-4 py-4 text-sm text-slate-500">
+                <Music className="h-4 w-4 shrink-0" />
+                <span>Zatím žádné skladby. Přepni nahoře na „Režim úprav“ pro přidání hudby.</span>
+              </div>
+            )
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {section.tracks.map((track, idx) => {
+                const isActive = playback.trackId === track.id;
+                const progress =
+                  isActive && playback.duration > 0 ? playback.currentTime / playback.duration : 0;
+
+                return (
+                  <TrackTile
+                    key={track.id}
+                    track={track}
+                    sectionColor={section.color}
+                    isActive={isActive}
+                    isPlaying={isActive && playback.isPlaying}
+                    isFadingOut={isActive && playback.isFadingOut}
+                    progress={progress}
+                    editMode={editMode}
+                    isFirst={idx === 0}
+                    isLast={idx === section.tracks.length - 1}
+                    onPlay={() => onPlayTrack(track)}
+                    onRename={() => onRenameTrack(track)}
+                    onToggleLoop={() => onToggleTrackLoop(track)}
+                    onMoveLeft={() => onMoveTrack(track.id, -1)}
+                    onMoveRight={() => onMoveTrack(track.id, 1)}
+                    onDelete={() => onDeleteTrack(track)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
