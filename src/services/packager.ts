@@ -4,10 +4,58 @@ import { isValidSectionColor } from '../utils/colors';
 import { createId, extractExtension, readAudioDuration, slugifyFileName } from '../utils/format';
 import { getAudioBlob, saveAudioBlob, saveProfile } from './db';
 
+interface FilePickerHandle {
+  name: string;
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}
+
+interface WindowWithSavePicker extends Window {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    types?: Array<{
+      description?: string;
+      accept: Record<string, string[]>;
+    }>;
+  }) => Promise<FilePickerHandle>;
+}
+
+export type ExportResult =
+  | { cancelled: true }
+  | { cancelled: false; fileName: string; size: number };
+
 export async function exportProfileToDmdj(
   profile: Profile,
   onProgress?: (percent: number) => void,
-): Promise<{ fileName: string; size: number }> {
+): Promise<ExportResult> {
+  const suggestedName = `${slugifyFileName(profile.name)}.dmdj`;
+
+  // Ask for destination immediately while the user click gesture is active
+  let fileHandle: FilePickerHandle | null = null;
+  const win = window as WindowWithSavePicker;
+  if (typeof win.showSaveFilePicker === 'function') {
+    try {
+      fileHandle = await win.showSaveFilePicker({
+        suggestedName,
+        types: [
+          {
+            description: 'DM Soundboard balíček (.dmdj)',
+            accept: { 'application/octet-stream': ['.dmdj'] },
+          },
+        ],
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { cancelled: true };
+      }
+      // Fall back to standard download if picker fails unexpectedly
+      fileHandle = null;
+    }
+  }
+
+  onProgress?.(0);
   const zip = new JSZip();
 
   const manifestSections: DmdjManifest['profile']['sections'] = [];
@@ -66,17 +114,24 @@ export async function exportProfileToDmdj(
     },
   );
 
-  const fileName = `${slugifyFileName(profile.name)}.dmdj`;
+  if (fileHandle) {
+    const writable = await fileHandle.createWritable();
+    await writable.write(archiveBlob);
+    await writable.close();
+    return { cancelled: false, fileName: fileHandle.name, size: archiveBlob.size };
+  }
+
+  // Fallback for browsers without showSaveFilePicker (e.g. Android Chrome, Firefox)
   const url = URL.createObjectURL(archiveBlob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName;
+  link.download = suggestedName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 
-  return { fileName, size: archiveBlob.size };
+  return { cancelled: false, fileName: suggestedName, size: archiveBlob.size };
 }
 
 export async function importProfileFromDmdj(

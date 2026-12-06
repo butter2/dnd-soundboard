@@ -645,12 +645,12 @@ export default function App() {
   // .dmdj Export / Import
   const handleExportProfile = async () => {
     if (!activeProfile) return;
-    setBusyLabel('Balím .dmdj… 0%');
     try {
-      const { fileName, size } = await exportProfileToDmdj(activeProfile, (pct) => {
+      const result = await exportProfileToDmdj(activeProfile, (pct) => {
         setBusyLabel(`Balím .dmdj… ${pct}%`);
       });
-      pushToast('success', `Exportováno jako ${fileName} (${formatBytes(size)}).`);
+      if (result.cancelled) return;
+      pushToast('success', `Exportováno jako ${result.fileName} (${formatBytes(result.size)}).`);
     } catch (err) {
       console.error('Export failed:', err);
       pushToast('error', 'Export balíčku se nezdařil.');
