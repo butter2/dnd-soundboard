@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -34,6 +34,21 @@ const THEME_OPTIONS: { value: ThemeMode; label: string; Icon: typeof Moon }[] = 
   { value: 'system', label: 'Systém', Icon: Monitor },
 ];
 
+function useBackdropClose(onClose: () => void) {
+  const startedOnBackdropRef = useRef(false);
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      startedOnBackdropRef.current = e.target === e.currentTarget;
+    },
+    onClick: (e: React.MouseEvent<HTMLDivElement>) => {
+      if (startedOnBackdropRef.current && e.target === e.currentTarget) {
+        onClose();
+      }
+      startedOnBackdropRef.current = false;
+    },
+  };
+}
+
 interface TextPromptModalProps {
   open: boolean;
   title: string;
@@ -56,6 +71,7 @@ export function TextPromptModal({
   onClose,
 }: TextPromptModalProps) {
   const [value, setValue] = useState(initialValue);
+  const backdropProps = useBackdropClose(onClose);
 
   useEffect(() => {
     if (open) setValue(initialValue);
@@ -73,7 +89,7 @@ export function TextPromptModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
-      onClick={onClose}
+      {...backdropProps}
     >
       <form
         onSubmit={handleSubmit}
@@ -128,27 +144,36 @@ export function TextPromptModal({
 interface SectionModalProps {
   open: boolean;
   title: string;
+  nameLabel?: string;
+  namePlaceholder?: string;
   initialName: string;
-  initialColor: SectionColor;
+  initialColor?: SectionColor;
+  inheritedColor?: SectionColor;
+  allowInheritColor?: boolean;
   initialPlayMode: SectionPlayMode;
   confirmLabel?: string;
-  onConfirm: (name: string, color: SectionColor, playMode: SectionPlayMode) => void;
+  onConfirm: (name: string, color: SectionColor | undefined, playMode: SectionPlayMode) => void;
   onClose: () => void;
 }
 
 export function SectionModal({
   open,
   title,
+  nameLabel = 'Název sekce',
+  namePlaceholder = 'např. Kouzelný hvozd, Boj, Hospoda…',
   initialName,
   initialColor,
+  inheritedColor = 'emerald',
+  allowInheritColor = false,
   initialPlayMode,
   confirmLabel = 'Uložit',
   onConfirm,
   onClose,
 }: SectionModalProps) {
   const [name, setName] = useState(initialName);
-  const [color, setColor] = useState<SectionColor>(initialColor);
+  const [color, setColor] = useState<SectionColor | undefined>(initialColor);
   const [playMode, setPlayMode] = useState<SectionPlayMode>(initialPlayMode);
+  const backdropProps = useBackdropClose(onClose);
 
   useEffect(() => {
     if (open) {
@@ -164,13 +189,13 @@ export function SectionModal({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
-    onConfirm(trimmed, color, playMode);
+    onConfirm(trimmed, allowInheritColor ? color : (color ?? 'slate'), playMode);
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
-      onClick={onClose}
+      {...backdropProps}
     >
       <form
         onSubmit={handleSubmit}
@@ -190,22 +215,39 @@ export function SectionModal({
         </div>
 
         <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-          Název sekce
+          {nameLabel}
         </label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="např. Kouzelný hvozd, Boj, Hospoda…"
-          autoFocus
+          placeholder={namePlaceholder}
+          autoFocus={!initialName}
           className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 outline-none transition focus:border-amber-500 dark:border-slate-700 dark:bg-[#0b0e14] dark:text-slate-100"
         />
 
         <div className="mt-4">
           <span className="mb-2.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-            Barva sekce
+            Barva
           </span>
           <div className="flex flex-wrap items-center gap-3">
+            {allowInheritColor && (
+              <button
+                type="button"
+                onClick={() => setColor(undefined)}
+                title="Zdědit barvu hlavní sekce"
+                className={`flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition active:scale-95 ${
+                  color === undefined
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950'
+                    : 'border-slate-300 bg-slate-100 text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <span
+                  className={`h-3.5 w-3.5 rounded-full ${SECTION_THEMES[inheritedColor].swatch}`}
+                />
+                <span>Zdědit</span>
+              </button>
+            )}
             {SECTION_COLORS.map((c) => {
               const theme = SECTION_THEMES[c];
               const selected = color === c;
@@ -303,12 +345,13 @@ export function ConfirmModal({
   onConfirm,
   onClose,
 }: ConfirmModalProps) {
+  const backdropProps = useBackdropClose(onClose);
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
-      onClick={onClose}
+      {...backdropProps}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -344,12 +387,13 @@ interface VideoWarningModalProps {
 }
 
 export function VideoWarningModal({ open, files, onClose }: VideoWarningModalProps) {
+  const backdropProps = useBackdropClose(onClose);
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
-      onClick={onClose}
+      {...backdropProps}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -425,12 +469,13 @@ export function SettingsModal({
   onToggleWakeLock,
   onClose,
 }: SettingsModalProps) {
+  const backdropProps = useBackdropClose(onClose);
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
-      onClick={onClose}
+      {...backdropProps}
     >
       <div
         onClick={(e) => e.stopPropagation()}

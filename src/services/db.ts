@@ -86,10 +86,25 @@ export async function saveProfile(profile: Profile): Promise<void> {
   await db.put('profiles', { ...profile, updatedAt: Date.now() });
 }
 
+export function collectProfileAudioIds(profile: Profile): string[] {
+  const ids: string[] = [];
+  for (const section of profile.sections) {
+    for (const track of section.tracks) {
+      ids.push(track.audioId);
+    }
+    for (const sub of section.subsections ?? []) {
+      for (const track of sub.tracks) {
+        ids.push(track.audioId);
+      }
+    }
+  }
+  return ids;
+}
+
 export async function deleteProfileAndAudio(profile: Profile): Promise<void> {
   const db = await getDb();
   const tx = db.transaction(['profiles', 'audioBlobs'], 'readwrite');
-  const audioIds = profile.sections.flatMap((s) => s.tracks.map((t) => t.audioId));
+  const audioIds = collectProfileAudioIds(profile);
   await Promise.all([
     tx.objectStore('profiles').delete(profile.id),
     ...audioIds.map((id) => tx.objectStore('audioBlobs').delete(id)),
@@ -109,7 +124,7 @@ export async function getAudioBlob(audioId: string): Promise<Blob | undefined> {
 
 export async function getProfileAudioBytes(profile: Profile): Promise<number> {
   const db = await getDb();
-  const audioIds = profile.sections.flatMap((s) => s.tracks.map((t) => t.audioId));
+  const audioIds = collectProfileAudioIds(profile);
   if (audioIds.length === 0) return 0;
   const tx = db.transaction('audioBlobs', 'readonly');
   const blobs = await Promise.all(audioIds.map((id) => tx.store.get(id)));

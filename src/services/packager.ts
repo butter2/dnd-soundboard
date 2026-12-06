@@ -1,5 +1,13 @@
 import JSZip from 'jszip';
-import type { DmdjManifest, Profile, Section, SectionPlayMode, Track } from '../types';
+import type {
+  DmdjManifest,
+  DmdjManifestTrack,
+  Profile,
+  Section,
+  SectionPlayMode,
+  Subsection,
+  Track,
+} from '../types';
 import { isValidSectionColor } from '../utils/colors';
 import { createId, extractExtension, readAudioDuration, slugifyFileName } from '../utils/format';
 import { getAudioBlob, saveAudioBlob, saveProfile } from './db';
@@ -67,9 +75,9 @@ export async function exportProfileToDmdj(
 
   const manifestSections: DmdjManifest['profile']['sections'] = [];
 
-  for (const section of profile.sections) {
-    const manifestTracks = [];
-    for (const track of section.tracks) {
+  const packTracks = async (tracks: Track[]): Promise<DmdjManifestTrack[]> => {
+    const manifestTracks: DmdjManifestTrack[] = [];
+    for (const track of tracks) {
       const blob = await getAudioBlob(track.audioId);
       if (!blob) {
         continue;
@@ -88,12 +96,29 @@ export async function exportProfileToDmdj(
         audioPath,
       });
     }
+    return manifestTracks;
+  };
+
+  for (const section of profile.sections) {
+    const manifestTracks = await packTracks(section.tracks);
+    const manifestSubsections = [];
+
+    for (const sub of section.subsections ?? []) {
+      const subTracks = await packTracks(sub.tracks);
+      manifestSubsections.push({
+        name: sub.name,
+        ...(sub.color ? { color: sub.color } : {}),
+        playMode: sub.playMode ?? 'loop-track',
+        tracks: subTracks,
+      });
+    }
 
     manifestSections.push({
       name: section.name,
       color: section.color,
       playMode: section.playMode ?? 'loop-track',
       tracks: manifestTracks,
+      ...(manifestSubsections.length > 0 ? { subsections: manifestSubsections } : {}),
     });
   }
 
@@ -176,18 +201,17 @@ export async function importProfileFromDmdj(
     throw new Error('Nepodporovaný formát balíčku.');
   }
 
-  const totalTracks = manifest.profile.sections.reduce(
-    (sum, s) => sum + (Array.isArray(s.tracks) ? s.tracks.length : 0),
-    0,
-  );
+  const totalTracks = manifest.profile.sections.reduce((sum, s) => {
+    const rootCount = Array.isArray(s.tracks) ? s.tracks.length : 0;
+    const subCount = Array.isArray(s.subsections)
+      ? s.subsections.reduce((acc, sub) => acc + (Array.isArray(sub.tracks) ? sub.tracks.length : 0), 0)
+      : 0;
+    return sum + rootCount + subCount;
+  }, 0);
   let processedTracks = 0;
 
-  const sections: Section[] = [];
-
-  for (const rawSection of manifest.profile.sections) {
+  const unpackTracks = async (rawTracks: DmdjManifestTrack[]): Promise<Track[]> => {
     const tracks: Track[] = [];
-    const rawTracks = Array.isArray(rawSection.tracks) ? rawSection.tracks : [];
-
     for (const rawTrack of rawTracks) {
       const audioEntry = zip.file(rawTrack.audioPath);
       if (audioEntry) {
@@ -224,6 +248,30 @@ export async function importProfileFromDmdj(
         onProgress?.(10 + Math.round((processedTracks / totalTracks) * 85));
       }
     }
+    return tracks;
+  };
+
+  const sections: Section[] = [];
+
+  for (const rawSection of manifest.profile.sections) {
+    const rawTracks = Array.isArray(rawSection.tracks) ? rawSection.tracks : [];
+    const tracks = await unpackTracks(rawTracks);
+
+    const subsections: Subsection[] = [];
+    if (Array.isArray(rawSection.subsections)) {
+      for (const rawSub of rawSection.subsections) {
+        const subRawTracks = Array.isArray(rawSub.tracks) ? rawSub.tracks : [];
+        const subTracks = await unpackTracks(subRawTracks);
+        subsections.push({
+          id: createId(),
+          name: rawSub.name || 'Podsekce',
+          color: rawSub.color && isValidSectionColor(rawSub.color) ? rawSub.color : undefined,
+          playMode: normalizePlayMode(rawSub.playMode),
+          collapsed: false,
+          tracks: subTracks,
+        });
+      }
+    }
 
     sections.push({
       id: createId(),
@@ -232,6 +280,7 @@ export async function importProfileFromDmdj(
       playMode: normalizePlayMode(rawSection.playMode),
       collapsed: false,
       tracks,
+      ...(subsections.length > 0 ? { subsections } : {}),
     });
   }
 

@@ -5,6 +5,7 @@ export interface PlayTrackMeta {
   profileId: string;
   profileName: string;
   sectionId: string;
+  subsectionId?: string | null;
   sectionName: string;
   sectionColor: SectionColor;
   trackTitle: string;
@@ -42,6 +43,7 @@ class DualDeckAudioEngine {
     trackId: null,
     profileId: null,
     sectionId: null,
+    subsectionId: null,
     trackTitle: '',
     sectionName: '',
     sectionColor: null,
@@ -381,6 +383,7 @@ class DualDeckAudioEngine {
       trackId: meta.trackId,
       profileId: meta.profileId,
       sectionId: meta.sectionId,
+      subsectionId: meta.subsectionId ?? null,
       trackTitle: meta.trackTitle,
       sectionName: meta.sectionName,
       sectionColor: meta.sectionColor,
@@ -541,6 +544,7 @@ class DualDeckAudioEngine {
         trackId: null,
         profileId: null,
         sectionId: null,
+        subsectionId: null,
         trackTitle: '',
         sectionName: '',
         sectionColor: null,

@@ -3,6 +3,17 @@
 Všechny významné změny v projektu jsou zaznamenány v tomto souboru.
 Formát vychází ze standardu [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/) a projekt používá [Sémantické verzování](https://semver.org/).
 
+## [1.1.0] - 2026-12-06
+
+### Přidáno
+- **Podsekce uvnitř sekcí (Scéna → Podsekce):**
+  - Možnost přidávat do libovolné sekce podsekce (např. *Intro*, *Ambience*, *Boj*) s vlastním režimem přehrávání (*Smyčka 1 / Playlist / Náhodně / Jednou*) a zděděnou nebo vlastní akcentní barvou.
+  - Samostatná tlačítka `▶ Playlist` / `🔀 Náhodně` v hlavičkách podsekcí; automatický posun playlistu i `⏮` / `⏭` pracují přesně v rámci aktivní podsekce.
+  - Plná podpora Drag & Drop skladeb mezi sekcemi i podsekcemi, vyhledávání i ukládání do `.dmdj` balíčků (zpětně kompatibilní s `v1.0.0`).
+
+### Opraveno
+- **Klávesnice na tabletu při úpravě sekcí:** Dialog *Upravit sekci / podsekci* už automaticky nevyvolává virtuální klávesnici, dokud uživatel sám neklepne do pole názvu (při zakládání nové sekce zůstává fokus zapnutý).
+
 ## [1.0.0] - 2026-12-06
 
 První plnohodnotná verze offline hudebního soundboardu pro Dungeon Mastery (PWA pro Android tablet i PC).

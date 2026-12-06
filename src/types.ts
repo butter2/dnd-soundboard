@@ -21,6 +21,15 @@ export interface Track {
 
 export type SectionPlayMode = 'loop-track' | 'playlist' | 'shuffle' | 'once';
 
+export interface Subsection {
+  id: string;
+  name: string;
+  color?: SectionColor; // undefined = inherit parent section color
+  playMode?: SectionPlayMode; // default 'loop-track'
+  collapsed: boolean;
+  tracks: Track[];
+}
+
 export interface Section {
   id: string;
   name: string;
@@ -28,6 +37,7 @@ export interface Section {
   playMode?: SectionPlayMode; // default 'loop-track'
   collapsed: boolean;
   tracks: Track[];
+  subsections?: Subsection[];
 }
 
 export interface Profile {
@@ -59,11 +69,19 @@ export interface DmdjManifestTrack {
   audioPath: string;
 }
 
+export interface DmdjManifestSubsection {
+  name: string;
+  color?: SectionColor;
+  playMode?: SectionPlayMode;
+  tracks: DmdjManifestTrack[];
+}
+
 export interface DmdjManifestSection {
   name: string;
   color: SectionColor;
   playMode?: SectionPlayMode;
   tracks: DmdjManifestTrack[];
+  subsections?: DmdjManifestSubsection[];
 }
 
 export interface DmdjManifest {
@@ -80,6 +98,7 @@ export interface PlaybackState {
   trackId: string | null;
   profileId: string | null;
   sectionId: string | null;
+  subsectionId: string | null;
   trackTitle: string;
   sectionName: string;
   sectionColor: SectionColor | null;

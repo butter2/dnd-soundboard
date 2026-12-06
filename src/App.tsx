@@ -18,7 +18,7 @@ import {
   TextPromptModal,
   VideoWarningModal,
 } from './components/Modals';
-import { SectionCard } from './components/SectionCard';
+import { SectionCard, type VisibleSubsectionEntry } from './components/SectionCard';
 import { ToastContainer, type ToastMessage } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -44,6 +44,7 @@ import type {
   Section,
   SectionColor,
   SectionPlayMode,
+  Subsection,
   ThemeMode,
   Track,
 } from './types';
@@ -63,10 +64,65 @@ type ModalState =
   | { type: 'createSection' }
   | { type: 'editSection'; section: Section }
   | { type: 'deleteSection'; section: Section }
-  | { type: 'renameTrack'; sectionId: string; track: Track }
-  | { type: 'deleteTrack'; sectionId: string; track: Track }
+  | { type: 'createSubsection'; section: Section }
+  | { type: 'editSubsection'; section: Section; subsection: Subsection }
+  | { type: 'deleteSubsection'; section: Section; subsection: Subsection }
+  | { type: 'renameTrack'; sectionId: string; subsectionId: string | null; track: Track }
+  | { type: 'deleteTrack'; sectionId: string; subsectionId: string | null; track: Track }
   | { type: 'videoWarning'; files: { name: string; sizeLabel: string }[] }
   | { type: 'settings' };
+
+function parseContainerId(containerId: string): { sectionId: string; subsectionId: string | null } {
+  const sep = containerId.indexOf('::');
+  if (sep === -1) return { sectionId: containerId, subsectionId: null };
+  return { sectionId: containerId.slice(0, sep), subsectionId: containerId.slice(sep + 2) };
+}
+
+function getTracksInContainer(
+  profile: Profile,
+  sectionId: string,
+  subsectionId: string | null,
+): Track[] {
+  const section = profile.sections.find((s) => s.id === sectionId);
+  if (!section) return [];
+  if (!subsectionId) return section.tracks;
+  return section.subsections?.find((sub) => sub.id === subsectionId)?.tracks ?? [];
+}
+
+function mapTracksInContainer(
+  profile: Profile,
+  sectionId: string,
+  subsectionId: string | null,
+  updater: (tracks: Track[]) => Track[],
+  expand = false,
+): Profile {
+  return {
+    ...profile,
+    sections: profile.sections.map((s) => {
+      if (s.id !== sectionId) return s;
+      if (!subsectionId) {
+        return {
+          ...s,
+          ...(expand ? { collapsed: false } : {}),
+          tracks: updater(s.tracks),
+        };
+      }
+      return {
+        ...s,
+        ...(expand ? { collapsed: false } : {}),
+        subsections: (s.subsections ?? []).map((sub) =>
+          sub.id === subsectionId
+            ? {
+                ...sub,
+                ...(expand ? { collapsed: false } : {}),
+                tracks: updater(sub.tracks),
+              }
+            : sub,
+        ),
+      };
+    }),
+  };
+}
 
 const THEME_CACHE_KEY = 'dm-soundboard-theme';
 
@@ -82,12 +138,12 @@ function readCachedTheme(): ThemeMode {
 
 type DragState = {
   trackId: string;
-  sourceSectionId: string;
+  sourceContainerId: string;
   trackTitle: string;
   x: number;
   y: number;
   overTrackId: string | null;
-  overSectionId: string | null;
+  overContainerId: string | null;
 };
 
 export default function App() {
@@ -210,15 +266,21 @@ export default function App() {
   }, [activeProfile]);
 
   const totalTracksInProfile = useMemo(
-    () => activeProfile?.sections.reduce((sum, s) => sum + s.tracks.length, 0) ?? 0,
+    () =>
+      activeProfile?.sections.reduce(
+        (sum, s) =>
+          sum + s.tracks.length + (s.subsections ?? []).reduce((subSum, sub) => subSum + sub.tracks.length, 0),
+        0,
+      ) ?? 0,
     [activeProfile],
   );
 
-  // Helper to play a specific track from any profile/section (used by click, playlist, shuffle, next/prev)
-  const playTrackFromSection = useCallback(
+  // Helper to play a specific track from any profile/section/subsection
+  const playTrackFromContainer = useCallback(
     async (
       profile: Profile,
       section: Section,
+      subsection: Subsection | null,
       track: Track,
       options?: { instant?: boolean; playModeOverride?: SectionPlayMode },
     ) => {
@@ -228,16 +290,26 @@ export default function App() {
           pushToast('error', `Audio soubor pro „${track.title}“ nebyl nalezen.`);
           return;
         }
+        const effectiveColor = subsection?.color ?? section.color;
+        const effectiveMode =
+          options?.playModeOverride ??
+          (subsection ? subsection.playMode : section.playMode) ??
+          'loop-track';
+        const displaySectionName = subsection
+          ? `${section.name} › ${subsection.name}`
+          : section.name;
+
         await audioEngine.playTrack(
           {
             trackId: track.id,
             profileId: profile.id,
             profileName: profile.name,
             sectionId: section.id,
-            sectionName: section.name,
-            sectionColor: section.color,
+            subsectionId: subsection?.id ?? null,
+            sectionName: displaySectionName,
+            sectionColor: effectiveColor,
             trackTitle: track.title,
-            playMode: options?.playModeOverride ?? section.playMode ?? 'loop-track',
+            playMode: effectiveMode,
             trackVolume: track.volume ?? 1,
             duration: track.duration,
           },
@@ -252,12 +324,11 @@ export default function App() {
     [pushToast],
   );
 
-  const pickNextTrack = (
-    section: Section,
+  const pickNextTrackFromList = (
+    tracks: Track[],
     currentTrackId: string | null,
     mode: SectionPlayMode,
   ): Track | null => {
-    const { tracks } = section;
     if (tracks.length === 0) return null;
     if (tracks.length === 1) return tracks[0];
 
@@ -270,49 +341,61 @@ export default function App() {
     return tracks[(idx + 1) % tracks.length];
   };
 
-  const handleNextTrack = useCallback(() => {
-    const state = audioEngine.getState();
-    if (!state.profileId || !state.sectionId) return;
+  const resolvePlaybackContext = (state: PlaybackState) => {
+    if (!state.profileId || !state.sectionId) return null;
     const profile = profilesRef.current.find((p) => p.id === state.profileId);
     const section = profile?.sections.find((s) => s.id === state.sectionId);
-    if (!profile || !section || section.tracks.length === 0) return;
+    if (!profile || !section) return null;
+    const subsection = state.subsectionId
+      ? (section.subsections?.find((sub) => sub.id === state.subsectionId) ?? null)
+      : null;
+    const tracks = subsection ? subsection.tracks : section.tracks;
+    return { profile, section, subsection, tracks };
+  };
 
-    const next = pickNextTrack(section, state.trackId, state.playMode);
+  const handleNextTrack = useCallback(() => {
+    const state = audioEngine.getState();
+    const ctx = resolvePlaybackContext(state);
+    if (!ctx || ctx.tracks.length === 0) return;
+
+    const next = pickNextTrackFromList(ctx.tracks, state.trackId, state.playMode);
     if (next) {
-      void playTrackFromSection(profile, section, next, { playModeOverride: state.playMode });
+      void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
+        playModeOverride: state.playMode,
+      });
     }
-  }, [playTrackFromSection]);
+  }, [playTrackFromContainer]);
 
   const handleSmartPrevTrack = useCallback(() => {
     const state = audioEngine.getState();
     if (!state.trackId) return;
-    const profile = profilesRef.current.find((p) => p.id === state.profileId);
-    const section = profile?.sections.find((s) => s.id === state.sectionId);
+    const ctx = resolvePlaybackContext(state);
 
-    // Smart Prev: > 3s or single-track section restarts to 0:00; otherwise previous track
-    if (state.currentTime > 3 || !profile || !section || section.tracks.length <= 1) {
+    // Smart Prev: > 3s or single-track container restarts to 0:00; otherwise previous track
+    if (state.currentTime > 3 || !ctx || ctx.tracks.length <= 1) {
       audioEngine.restart();
       return;
     }
 
-    const idx = section.tracks.findIndex((t) => t.id === state.trackId);
-    const prevIdx = idx <= 0 ? section.tracks.length - 1 : idx - 1;
-    const prevTrack = section.tracks[prevIdx];
+    const idx = ctx.tracks.findIndex((t) => t.id === state.trackId);
+    const prevIdx = idx <= 0 ? ctx.tracks.length - 1 : idx - 1;
+    const prevTrack = ctx.tracks[prevIdx];
     if (prevTrack) {
-      void playTrackFromSection(profile, section, prevTrack, { playModeOverride: state.playMode });
+      void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, prevTrack, {
+        playModeOverride: state.playMode,
+      });
     }
-  }, [playTrackFromSection]);
+  }, [playTrackFromContainer]);
 
   // Wire auto-advance & OS Media Session prev/next callbacks
   useEffect(() => {
     audioEngine.setNavigationCallbacks({
       onTrackEnded: (endedState) => {
-        const profile = profilesRef.current.find((p) => p.id === endedState.profileId);
-        const section = profile?.sections.find((s) => s.id === endedState.sectionId);
-        if (!profile || !section || section.tracks.length === 0) return;
-        const next = pickNextTrack(section, endedState.trackId, endedState.playMode);
+        const ctx = resolvePlaybackContext(endedState);
+        if (!ctx || ctx.tracks.length === 0) return;
+        const next = pickNextTrackFromList(ctx.tracks, endedState.trackId, endedState.playMode);
         if (next) {
-          void playTrackFromSection(profile, section, next, {
+          void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
             playModeOverride: endedState.playMode,
           });
         }
@@ -320,14 +403,18 @@ export default function App() {
       onPrev: handleSmartPrevTrack,
       onNext: handleNextTrack,
     });
-  }, [handleNextTrack, handleSmartPrevTrack, playTrackFromSection]);
+  }, [handleNextTrack, handleSmartPrevTrack, playTrackFromContainer]);
 
   const playingSectionTrackCount = useMemo(() => {
     if (!playback.profileId || !playback.sectionId) return 0;
     const profile = profiles.find((p) => p.id === playback.profileId);
     const section = profile?.sections.find((s) => s.id === playback.sectionId);
-    return section?.tracks.length ?? 0;
-  }, [profiles, playback.profileId, playback.sectionId]);
+    if (!section) return 0;
+    if (playback.subsectionId) {
+      return section.subsections?.find((sub) => sub.id === playback.subsectionId)?.tracks.length ?? 0;
+    }
+    return section.tracks.length;
+  }, [profiles, playback.profileId, playback.sectionId, playback.subsectionId]);
 
   // Refresh total storage bytes when opening Settings modal
   useEffect(() => {
@@ -344,7 +431,15 @@ export default function App() {
   const totalTracksAllProfiles = useMemo(
     () =>
       profiles.reduce(
-        (sum, p) => sum + p.sections.reduce((sSum, s) => sSum + s.tracks.length, 0),
+        (sum, p) =>
+          sum +
+          p.sections.reduce(
+            (sSum, s) =>
+              sSum +
+              s.tracks.length +
+              (s.subsections ?? []).reduce((subSum, sub) => subSum + sub.tracks.length, 0),
+            0,
+          ),
         0,
       ),
     [profiles],
@@ -410,62 +505,56 @@ export default function App() {
     return () => window.removeEventListener('contextmenu', onContextMenu);
   }, []);
 
-  // Touch & mouse Drag-and-Drop for tracks (within or across sections)
+  // Touch & mouse Drag-and-Drop for tracks (within or across sections & subsections)
   const commitTrackDrop = useCallback(
     (finalDrag: DragState) => {
-      const { trackId, sourceSectionId, overTrackId, overSectionId } = finalDrag;
-      if (!overSectionId) return;
+      const { trackId, sourceContainerId, overTrackId, overContainerId } = finalDrag;
+      if (!overContainerId) return;
       if (overTrackId === trackId) return;
 
-      updateActiveProfile((p) => {
-        const srcSection = p.sections.find((s) => s.id === sourceSectionId);
-        const dstSection = p.sections.find((s) => s.id === overSectionId);
-        if (!srcSection || !dstSection) return p;
+      const src = parseContainerId(sourceContainerId);
+      const dst = parseContainerId(overContainerId);
 
-        const movingTrack = srcSection.tracks.find((t) => t.id === trackId);
+      updateActiveProfile((p) => {
+        const srcTracks = getTracksInContainer(p, src.sectionId, src.subsectionId);
+        const movingTrack = srcTracks.find((t) => t.id === trackId);
         if (!movingTrack) return p;
 
-        if (sourceSectionId === overSectionId) {
-          const fromIdx = srcSection.tracks.findIndex((t) => t.id === trackId);
+        if (sourceContainerId === overContainerId) {
+          const fromIdx = srcTracks.findIndex((t) => t.id === trackId);
           const toIdx = overTrackId
-            ? srcSection.tracks.findIndex((t) => t.id === overTrackId)
-            : srcSection.tracks.length - 1;
+            ? srcTracks.findIndex((t) => t.id === overTrackId)
+            : srcTracks.length - 1;
           if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return p;
 
-          const reordered = [...srcSection.tracks];
-          reordered.splice(fromIdx, 1);
-          reordered.splice(toIdx, 0, movingTrack);
-
-          return {
-            ...p,
-            sections: p.sections.map((s) =>
-              s.id === sourceSectionId ? { ...s, tracks: reordered } : s,
-            ),
-          };
+          return mapTracksInContainer(p, src.sectionId, src.subsectionId, (tracks) => {
+            const copy = [...tracks];
+            copy.splice(fromIdx, 1);
+            copy.splice(toIdx, 0, movingTrack);
+            return copy;
+          });
         }
 
-        // Cross-section move
-        return {
-          ...p,
-          sections: p.sections.map((s) => {
-            if (s.id === sourceSectionId) {
-              return { ...s, tracks: s.tracks.filter((t) => t.id !== trackId) };
+        // Move across different sections or subsections
+        const withoutSource = mapTracksInContainer(p, src.sectionId, src.subsectionId, (tracks) =>
+          tracks.filter((t) => t.id !== trackId),
+        );
+        return mapTracksInContainer(
+          withoutSource,
+          dst.sectionId,
+          dst.subsectionId,
+          (tracks) => {
+            const copy = [...tracks];
+            const insertIdx = overTrackId ? copy.findIndex((t) => t.id === overTrackId) : -1;
+            if (insertIdx === -1) {
+              copy.push(movingTrack);
+            } else {
+              copy.splice(insertIdx, 0, movingTrack);
             }
-            if (s.id === overSectionId) {
-              const nextTracks = [...s.tracks];
-              const insertIdx = overTrackId
-                ? nextTracks.findIndex((t) => t.id === overTrackId)
-                : -1;
-              if (insertIdx === -1) {
-                nextTracks.push(movingTrack);
-              } else {
-                nextTracks.splice(insertIdx, 0, movingTrack);
-              }
-              return { ...s, collapsed: false, tracks: nextTracks };
-            }
-            return s;
-          }),
-        };
+            return copy;
+          },
+          true,
+        );
       });
     },
     [updateActiveProfile],
@@ -477,23 +566,25 @@ export default function App() {
     const onPointerMove = (e: PointerEvent) => {
       const elements = document.elementsFromPoint(e.clientX, e.clientY);
       let overTrackId: string | null = null;
-      let overSectionId: string | null = null;
+      let overContainerId: string | null = null;
 
       for (const el of elements) {
         if (!overTrackId) {
           const trackEl = (el as HTMLElement).closest?.('[data-track-id]') as HTMLElement | null;
           if (trackEl?.dataset.trackId) {
             overTrackId = trackEl.dataset.trackId;
-            overSectionId = trackEl.dataset.sectionId ?? overSectionId;
+            overContainerId = trackEl.dataset.containerId ?? overContainerId;
           }
         }
-        if (!overSectionId) {
-          const secEl = (el as HTMLElement).closest?.('[data-drop-section-id]') as HTMLElement | null;
-          if (secEl?.dataset.dropSectionId) {
-            overSectionId = secEl.dataset.dropSectionId;
+        if (!overContainerId) {
+          const containerEl = (el as HTMLElement).closest?.(
+            '[data-drop-container-id]',
+          ) as HTMLElement | null;
+          if (containerEl?.dataset.dropContainerId) {
+            overContainerId = containerEl.dataset.dropContainerId;
           }
         }
-        if (overTrackId && overSectionId) break;
+        if (overTrackId && overContainerId) break;
       }
 
       const next: DragState = {
@@ -501,7 +592,7 @@ export default function App() {
         x: e.clientX,
         y: e.clientY,
         overTrackId,
-        overSectionId,
+        overContainerId,
       };
       dragStateRef.current = next;
       setDragState(next);
@@ -527,19 +618,19 @@ export default function App() {
   }, [dragState !== null, commitTrackDrop]);
 
   const handleStartDragTrack = (
-    sectionId: string,
+    containerId: string,
     track: Track,
     e: React.PointerEvent<HTMLButtonElement>,
   ) => {
     e.preventDefault();
     const initial: DragState = {
       trackId: track.id,
-      sourceSectionId: sectionId,
+      sourceContainerId: containerId,
       trackTitle: track.title,
       x: e.clientX,
       y: e.clientY,
       overTrackId: track.id,
-      overSectionId: sectionId,
+      overContainerId: containerId,
     };
     dragStateRef.current = initial;
     setDragState(initial);
@@ -614,6 +705,11 @@ export default function App() {
       for (const track of section.tracks) {
         audioEngine.stopIfTrackMatches(track.id);
       }
+      for (const sub of section.subsections ?? []) {
+        for (const track of sub.tracks) {
+          audioEngine.stopIfTrackMatches(track.id);
+        }
+      }
     }
     await deleteProfileAndAudio(profile);
     const remaining = profiles.filter((p) => p.id !== profile.id);
@@ -629,11 +725,15 @@ export default function App() {
   };
 
   // Section handlers
-  const handleCreateSection = (name: string, color: SectionColor, playMode: SectionPlayMode) => {
+  const handleCreateSection = (
+    name: string,
+    color: SectionColor | undefined,
+    playMode: SectionPlayMode,
+  ) => {
     const newSection: Section = {
       id: createId(),
       name,
-      color,
+      color: color ?? 'emerald',
       playMode,
       collapsed: false,
       tracks: [],
@@ -648,16 +748,16 @@ export default function App() {
   const handleEditSection = (
     section: Section,
     name: string,
-    color: SectionColor,
+    color: SectionColor | undefined,
     playMode: SectionPlayMode,
   ) => {
     updateActiveProfile((p) => ({
       ...p,
       sections: p.sections.map((s) =>
-        s.id === section.id ? { ...s, name, color, playMode } : s,
+        s.id === section.id ? { ...s, name, color: color ?? s.color, playMode } : s,
       ),
     }));
-    if (playback.sectionId === section.id) {
+    if (playback.sectionId === section.id && !playback.subsectionId) {
       audioEngine.setPlayMode(playMode);
     }
     setModal({ type: 'none' });
@@ -683,10 +783,14 @@ export default function App() {
   };
 
   const handleDeleteSection = async (section: Section) => {
-    for (const track of section.tracks) {
+    const allTracks = [
+      ...section.tracks,
+      ...(section.subsections ?? []).flatMap((sub) => sub.tracks),
+    ];
+    for (const track of allTracks) {
       audioEngine.stopIfTrackMatches(track.id);
     }
-    await deleteAudioBlobs(section.tracks.map((t) => t.audioId));
+    await deleteAudioBlobs(allTracks.map((t) => t.audioId));
     updateActiveProfile((p) => ({
       ...p,
       sections: p.sections.filter((s) => s.id !== section.id),
@@ -695,8 +799,117 @@ export default function App() {
     pushToast('info', `Sekce „${section.name}“ byla smazána.`);
   };
 
+  // Subsection handlers
+  const handleCreateSubsection = (
+    sectionId: string,
+    name: string,
+    color: SectionColor | undefined,
+    playMode: SectionPlayMode,
+  ) => {
+    const newSub: Subsection = {
+      id: createId(),
+      name,
+      color,
+      playMode,
+      collapsed: false,
+      tracks: [],
+    };
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? { ...s, collapsed: false, subsections: [...(s.subsections ?? []), newSub] }
+          : s,
+      ),
+    }));
+    setModal({ type: 'none' });
+  };
+
+  const handleEditSubsection = (
+    sectionId: string,
+    subsection: Subsection,
+    name: string,
+    color: SectionColor | undefined,
+    playMode: SectionPlayMode,
+  ) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              subsections: (s.subsections ?? []).map((sub) =>
+                sub.id === subsection.id ? { ...sub, name, color, playMode } : sub,
+              ),
+            }
+          : s,
+      ),
+    }));
+    if (playback.sectionId === sectionId && playback.subsectionId === subsection.id) {
+      audioEngine.setPlayMode(playMode);
+    }
+    setModal({ type: 'none' });
+  };
+
+  const handleToggleSubsectionCollapse = (sectionId: string, subsectionId: string) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              subsections: (s.subsections ?? []).map((sub) =>
+                sub.id === subsectionId ? { ...sub, collapsed: !sub.collapsed } : sub,
+              ),
+            }
+          : s,
+      ),
+    }));
+  };
+
+  const handleMoveSubsection = (sectionId: string, subsectionId: string, direction: -1 | 1) => {
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) => {
+        if (s.id !== sectionId) return s;
+        const subs = s.subsections ?? [];
+        const idx = subs.findIndex((sub) => sub.id === subsectionId);
+        const target = idx + direction;
+        if (idx === -1 || target < 0 || target >= subs.length) return s;
+        const copy = [...subs];
+        const [item] = copy.splice(idx, 1);
+        copy.splice(target, 0, item);
+        return { ...s, subsections: copy };
+      }),
+    }));
+  };
+
+  const handleDeleteSubsection = async (sectionId: string, subsection: Subsection) => {
+    for (const track of subsection.tracks) {
+      audioEngine.stopIfTrackMatches(track.id);
+    }
+    await deleteAudioBlobs(subsection.tracks.map((t) => t.audioId));
+    updateActiveProfile((p) => ({
+      ...p,
+      sections: p.sections.map((s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              subsections: (s.subsections ?? []).filter((sub) => sub.id !== subsection.id),
+            }
+          : s,
+      ),
+    }));
+    setModal({ type: 'none' });
+    pushToast('info', `Podsekce „${subsection.name}“ byla smazána.`);
+  };
+
   // Track handlers
-  const handleAddFilesToSection = async (sectionId: string, fileList: FileList | File[]) => {
+  const handleAddFilesToContainer = async (
+    sectionId: string,
+    subsectionId: string | null,
+    fileList: FileList | File[],
+  ) => {
     const files = Array.from(fileList).filter(
       (f) =>
         f.type.startsWith('audio/') ||
@@ -742,12 +955,9 @@ export default function App() {
         });
       }
 
-      updateActiveProfile((p) => ({
-        ...p,
-        sections: p.sections.map((s) =>
-          s.id === sectionId ? { ...s, collapsed: false, tracks: [...s.tracks, ...newTracks] } : s,
-        ),
-      }));
+      updateActiveProfile((p) =>
+        mapTracksInContainer(p, sectionId, subsectionId, (tracks) => [...tracks, ...newTracks], true),
+      );
 
       pushToast(
         'success',
@@ -767,9 +977,9 @@ export default function App() {
     }
   };
 
-  const handlePlayTrack = async (section: Section, track: Track) => {
+  const handlePlayTrack = async (section: Section, subsection: Subsection | null, track: Track) => {
     if (!activeProfile) return;
-    await playTrackFromSection(activeProfile, section, track, { instant: editMode });
+    await playTrackFromContainer(activeProfile, section, subsection, track, { instant: editMode });
   };
 
   const handlePlaySection = async (section: Section) => {
@@ -777,69 +987,87 @@ export default function App() {
     const mode = section.playMode ?? 'playlist';
     const track =
       mode === 'shuffle'
-        ? pickNextTrack(section, playback.trackId, 'shuffle')
+        ? pickNextTrackFromList(section.tracks, playback.trackId, 'shuffle')
         : section.tracks[0];
     if (track) {
-      await playTrackFromSection(activeProfile, section, track, { playModeOverride: mode });
+      await playTrackFromContainer(activeProfile, section, null, track, { playModeOverride: mode });
     }
   };
 
-  const handleRenameTrack = (sectionId: string, track: Track, newTitle: string) => {
-    updateActiveProfile((p) => ({
-      ...p,
-      sections: p.sections.map((s) =>
-        s.id === sectionId
-          ? {
-              ...s,
-              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, title: newTitle } : t)),
-            }
-          : s,
+  const handlePlaySubsection = async (section: Section, subsection: Subsection) => {
+    if (!activeProfile || subsection.tracks.length === 0) return;
+    const mode = subsection.playMode ?? 'playlist';
+    const track =
+      mode === 'shuffle'
+        ? pickNextTrackFromList(subsection.tracks, playback.trackId, 'shuffle')
+        : subsection.tracks[0];
+    if (track) {
+      await playTrackFromContainer(activeProfile, section, subsection, track, {
+        playModeOverride: mode,
+      });
+    }
+  };
+
+  const handleRenameTrack = (
+    sectionId: string,
+    subsectionId: string | null,
+    track: Track,
+    newTitle: string,
+  ) => {
+    updateActiveProfile((p) =>
+      mapTracksInContainer(p, sectionId, subsectionId, (tracks) =>
+        tracks.map((t) => (t.id === track.id ? { ...t, title: newTitle } : t)),
       ),
-    }));
+    );
     setModal({ type: 'none' });
   };
 
-  const handleTrackVolumeChange = (sectionId: string, track: Track, volume: number) => {
+  const handleTrackVolumeChange = (
+    sectionId: string,
+    subsectionId: string | null,
+    track: Track,
+    volume: number,
+  ) => {
     const clamped = Math.min(1, Math.max(0.1, volume));
-    updateActiveProfile((p) => ({
-      ...p,
-      sections: p.sections.map((s) =>
-        s.id === sectionId
-          ? {
-              ...s,
-              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, volume: clamped } : t)),
-            }
-          : s,
+    updateActiveProfile((p) =>
+      mapTracksInContainer(p, sectionId, subsectionId, (tracks) =>
+        tracks.map((t) => (t.id === track.id ? { ...t, volume: clamped } : t)),
       ),
-    }));
+    );
     audioEngine.setTrackVolume(track.id, clamped);
   };
 
-  const handleMoveTrack = (sectionId: string, trackId: string, direction: -1 | 1) => {
-    updateActiveProfile((p) => ({
-      ...p,
-      sections: p.sections.map((s) => {
-        if (s.id !== sectionId) return s;
-        const idx = s.tracks.findIndex((t) => t.id === trackId);
+  const handleMoveTrack = (
+    sectionId: string,
+    subsectionId: string | null,
+    trackId: string,
+    direction: -1 | 1,
+  ) => {
+    updateActiveProfile((p) =>
+      mapTracksInContainer(p, sectionId, subsectionId, (tracks) => {
+        const idx = tracks.findIndex((t) => t.id === trackId);
         const target = idx + direction;
-        if (idx === -1 || target < 0 || target >= s.tracks.length) return s;
-        const copy = [...s.tracks];
+        if (idx === -1 || target < 0 || target >= tracks.length) return tracks;
+        const copy = [...tracks];
         const [item] = copy.splice(idx, 1);
         copy.splice(target, 0, item);
-        return { ...s, tracks: copy };
+        return copy;
       }),
-    }));
+    );
   };
 
-  const handleDeleteTrack = async (sectionId: string, track: Track) => {
+  const handleDeleteTrack = async (
+    sectionId: string,
+    subsectionId: string | null,
+    track: Track,
+  ) => {
     audioEngine.stopIfTrackMatches(track.id);
     await deleteAudioBlob(track.audioId);
-    updateActiveProfile((p) => ({
-      ...p,
-      sections: p.sections.map((s) =>
-        s.id === sectionId ? { ...s, tracks: s.tracks.filter((t) => t.id !== track.id) } : s,
+    updateActiveProfile((p) =>
+      mapTracksInContainer(p, sectionId, subsectionId, (tracks) =>
+        tracks.filter((t) => t.id !== track.id),
       ),
-    }));
+    );
     setModal({ type: 'none' });
   };
 
@@ -910,7 +1138,14 @@ export default function App() {
   const filteredSections = useMemo(() => {
     if (!activeProfile) return [];
     if (!normalizedQuery) {
-      return activeProfile.sections.map((section) => ({ section, tracks: section.tracks }));
+      return activeProfile.sections.map((section) => ({
+        section,
+        tracks: section.tracks,
+        subsections: (section.subsections ?? []).map((subsection) => ({
+          subsection,
+          tracks: subsection.tracks,
+        })),
+      }));
     }
 
     const normalize = (s: string) =>
@@ -922,12 +1157,33 @@ export default function App() {
     return activeProfile.sections
       .map((section) => {
         if (normalize(section.name).includes(normalizedQuery)) {
-          return { section, tracks: section.tracks };
+          return {
+            section,
+            tracks: section.tracks,
+            subsections: (section.subsections ?? []).map((subsection) => ({
+              subsection,
+              tracks: subsection.tracks,
+            })),
+          };
         }
-        const matched = section.tracks.filter((t) => normalize(t.title).includes(normalizedQuery));
-        return { section, tracks: matched };
+        const matchedRoot = section.tracks.filter((t) =>
+          normalize(t.title).includes(normalizedQuery),
+        );
+        const matchedSubs: VisibleSubsectionEntry[] = (section.subsections ?? [])
+          .map((subsection) => {
+            if (normalize(subsection.name).includes(normalizedQuery)) {
+              return { subsection, tracks: subsection.tracks };
+            }
+            const subTracks = subsection.tracks.filter((t) =>
+              normalize(t.title).includes(normalizedQuery),
+            );
+            return { subsection, tracks: subTracks };
+          })
+          .filter((entry) => entry.tracks.length > 0);
+
+        return { section, tracks: matchedRoot, subsections: matchedSubs };
       })
-      .filter((entry) => entry.tracks.length > 0);
+      .filter((entry) => entry.tracks.length > 0 || entry.subsections.length > 0);
   }, [activeProfile, normalizedQuery]);
 
   if (loading) {
@@ -1109,11 +1365,12 @@ export default function App() {
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                {filteredSections.map(({ section, tracks }, idx) => (
+                {filteredSections.map(({ section, tracks, subsections }, idx) => (
                   <SectionCard
                     key={section.id}
                     section={section}
                     visibleTracks={tracks}
+                    visibleSubsections={subsections}
                     forceExpanded={Boolean(normalizedQuery)}
                     editMode={editMode}
                     isFirst={idx === 0}
@@ -1121,24 +1378,44 @@ export default function App() {
                     playback={playback}
                     draggingTrackId={dragState?.trackId ?? null}
                     dropTargetTrackId={dragState?.overTrackId ?? null}
-                    isSectionDropTarget={
-                      dragState !== null &&
-                      dragState.overSectionId === section.id &&
-                      !dragState.overTrackId
-                    }
+                    dropTargetContainerId={dragState?.overContainerId ?? null}
                     onToggleCollapse={() => handleToggleCollapse(section.id)}
                     onPlaySection={() => void handlePlaySection(section)}
-                    onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
+                    onAddFiles={(subId, files) =>
+                      void handleAddFilesToContainer(section.id, subId, files)
+                    }
                     onEditSection={() => setModal({ type: 'editSection', section })}
                     onMoveSectionUp={() => handleMoveSection(section.id, -1)}
                     onMoveSectionDown={() => handleMoveSection(section.id, 1)}
                     onDeleteSection={() => setModal({ type: 'deleteSection', section })}
-                    onPlayTrack={(track) => void handlePlayTrack(section, track)}
-                    onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
-                    onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
-                    onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
-                    onStartDragTrack={(track, e) => handleStartDragTrack(section.id, track, e)}
-                    onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
+                    onCreateSubsection={() => setModal({ type: 'createSubsection', section })}
+                    onToggleSubsectionCollapse={(subId) =>
+                      handleToggleSubsectionCollapse(section.id, subId)
+                    }
+                    onPlaySubsection={(sub) => void handlePlaySubsection(section, sub)}
+                    onEditSubsection={(sub) =>
+                      setModal({ type: 'editSubsection', section, subsection: sub })
+                    }
+                    onMoveSubsection={(subId, dir) => handleMoveSubsection(section.id, subId, dir)}
+                    onDeleteSubsection={(sub) =>
+                      setModal({ type: 'deleteSubsection', section, subsection: sub })
+                    }
+                    onPlayTrack={(sub, track) => void handlePlayTrack(section, sub, track)}
+                    onRenameTrack={(subId, track) =>
+                      setModal({ type: 'renameTrack', sectionId: section.id, subsectionId: subId, track })
+                    }
+                    onTrackVolumeChange={(subId, track, v) =>
+                      handleTrackVolumeChange(section.id, subId, track, v)
+                    }
+                    onMoveTrack={(subId, trackId, dir) =>
+                      handleMoveTrack(section.id, subId, trackId, dir)
+                    }
+                    onStartDragTrack={(containerId, track, e) =>
+                      handleStartDragTrack(containerId, track, e)
+                    }
+                    onDeleteTrack={(subId, track) =>
+                      setModal({ type: 'deleteTrack', sectionId: section.id, subsectionId: subId, track })
+                    }
                   />
                 ))}
               </div>
@@ -1244,11 +1521,69 @@ export default function App() {
         title="Smazat sekci?"
         message={
           modal.type === 'deleteSection'
-            ? `Opravdu chceš smazat sekci „${modal.section.name}“ včetně ${modal.section.tracks.length} skladeb?`
+            ? `Opravdu chceš smazat sekci „${modal.section.name}“ včetně všech jejích podsekcí a skladeb?`
             : ''
         }
         onConfirm={() => {
           if (modal.type === 'deleteSection') void handleDeleteSection(modal.section);
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <SectionModal
+        open={modal.type === 'createSubsection'}
+        title="Nová podsekce"
+        nameLabel="Název podsekce"
+        namePlaceholder="např. Intro, Ambience, Boj…"
+        initialName=""
+        initialColor={undefined}
+        inheritedColor={modal.type === 'createSubsection' ? modal.section.color : 'emerald'}
+        allowInheritColor
+        initialPlayMode="loop-track"
+        confirmLabel="Vytvořit"
+        onConfirm={(name, color, playMode) => {
+          if (modal.type === 'createSubsection') {
+            handleCreateSubsection(modal.section.id, name, color, playMode);
+          }
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <SectionModal
+        open={modal.type === 'editSubsection'}
+        title="Upravit podsekci"
+        nameLabel="Název podsekce"
+        namePlaceholder="např. Intro, Ambience, Boj…"
+        initialName={modal.type === 'editSubsection' ? modal.subsection.name : ''}
+        initialColor={modal.type === 'editSubsection' ? modal.subsection.color : undefined}
+        inheritedColor={modal.type === 'editSubsection' ? modal.section.color : 'emerald'}
+        allowInheritColor
+        initialPlayMode={
+          modal.type === 'editSubsection'
+            ? (modal.subsection.playMode ?? 'loop-track')
+            : 'loop-track'
+        }
+        confirmLabel="Uložit"
+        onConfirm={(name, color, playMode) => {
+          if (modal.type === 'editSubsection') {
+            handleEditSubsection(modal.section.id, modal.subsection, name, color, playMode);
+          }
+        }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <ConfirmModal
+        open={modal.type === 'deleteSubsection'}
+        title="Smazat podsekci?"
+        message={
+          modal.type === 'deleteSubsection'
+            ? `Opravdu chceš smazat podsekci „${modal.subsection.name}“ včetně ${modal.subsection.tracks.length} skladeb?`
+            : ''
+        }
+        onConfirm={() => {
+          if (modal.type === 'deleteSubsection') {
+            void handleDeleteSubsection(modal.section.id, modal.subsection);
+          }
         }}
         onClose={() => setModal({ type: 'none' })}
       />
@@ -1261,7 +1596,9 @@ export default function App() {
         placeholder="např. 1. Elwynn Forest"
         confirmLabel="Uložit"
         onConfirm={(title) => {
-          if (modal.type === 'renameTrack') handleRenameTrack(modal.sectionId, modal.track, title);
+          if (modal.type === 'renameTrack') {
+            handleRenameTrack(modal.sectionId, modal.subsectionId, modal.track, title);
+          }
         }}
         onClose={() => setModal({ type: 'none' })}
       />
@@ -1275,7 +1612,9 @@ export default function App() {
             : ''
         }
         onConfirm={() => {
-          if (modal.type === 'deleteTrack') void handleDeleteTrack(modal.sectionId, modal.track);
+          if (modal.type === 'deleteTrack') {
+            void handleDeleteTrack(modal.sectionId, modal.subsectionId, modal.track);
+          }
         }}
         onClose={() => setModal({ type: 'none' })}
       />

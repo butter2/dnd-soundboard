@@ -14,7 +14,7 @@ import { extractFormatLabel, formatTime } from '../utils/format';
 
 interface TrackTileProps {
   track: Track;
-  sectionId: string;
+  containerId: string;
   sectionColor: SectionColor;
   isActive: boolean;
   isPlaying: boolean;
@@ -36,7 +36,7 @@ interface TrackTileProps {
 
 export function TrackTile({
   track,
-  sectionId,
+  containerId,
   sectionColor,
   isActive,
   isPlaying,
@@ -139,7 +139,7 @@ export function TrackTile({
   return (
     <div
       data-track-id={track.id}
-      data-section-id={sectionId}
+      data-container-id={containerId}
       className={`group relative overflow-hidden rounded-2xl border transition-all duration-150 ${
         isBeingDragged
           ? 'scale-[0.97] border-amber-500/60 bg-slate-50 opacity-40 dark:bg-[#141a26]'
