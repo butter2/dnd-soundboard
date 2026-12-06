@@ -1,4 +1,10 @@
-import type { CrossfadeDuration, PlaybackState, SectionColor, SectionPlayMode } from '../types';
+import type {
+  CrossfadeDuration,
+  PlaybackScope,
+  PlaybackState,
+  SectionColor,
+  SectionPlayMode,
+} from '../types';
 
 export interface PlayTrackMeta {
   trackId: string;
@@ -10,6 +16,9 @@ export interface PlayTrackMeta {
   sectionColor: SectionColor;
   trackTitle: string;
   playMode: SectionPlayMode;
+  scope?: PlaybackScope;
+  groupLoop?: boolean;
+  groupShuffle?: boolean;
   trackVolume: number;
   duration: number;
 }
@@ -35,7 +44,7 @@ class DualDeckAudioEngine {
   private activeIdx: 0 | 1 = 0;
   private listeners = new Set<Listener>();
   private progressTimer: number | null = null;
-  private onTrackEndedCallback: ((state: PlaybackState) => void) | null = null;
+  private onTrackEndedCallback: ((state: PlaybackState) => boolean) | null = null;
   private onPrevCallback: (() => void) | null = null;
   private onNextCallback: (() => void) | null = null;
 
@@ -52,6 +61,9 @@ class DualDeckAudioEngine {
     currentTime: 0,
     duration: 0,
     playMode: 'loop-track',
+    scope: 'track',
+    groupLoop: true,
+    groupShuffle: false,
     volume: 0.85,
     crossfadeEnabled: true,
     crossfadeSec: 2,
@@ -80,8 +92,8 @@ class DualDeckAudioEngine {
     audio.addEventListener('ended', () => {
       if (this.getActiveDeck() === deck && !audio.loop) {
         const snapshot = { ...this.state };
-        if (snapshot.playMode === 'playlist' || snapshot.playMode === 'shuffle') {
-          this.onTrackEndedCallback?.(snapshot);
+        const handled = this.onTrackEndedCallback?.(snapshot) ?? false;
+        if (handled) {
           return;
         }
         this.state = {
@@ -294,7 +306,7 @@ class DualDeckAudioEngine {
   }
 
   public setNavigationCallbacks(callbacks: {
-    onTrackEnded?: (state: PlaybackState) => void;
+    onTrackEnded?: (state: PlaybackState) => boolean;
     onPrev?: () => void;
     onNext?: () => void;
   }): void {
@@ -392,6 +404,9 @@ class DualDeckAudioEngine {
       currentTime: 0,
       duration: meta.duration,
       playMode: meta.playMode,
+      scope: meta.scope ?? 'track',
+      groupLoop: meta.groupLoop ?? meta.playMode !== 'once',
+      groupShuffle: meta.groupShuffle ?? meta.playMode === 'shuffle',
     };
 
     this.updateMediaSessionMetadata(meta);
@@ -605,7 +620,12 @@ class DualDeckAudioEngine {
   public setPlayMode(playMode: SectionPlayMode): void {
     const active = this.getActiveDeck();
     active.audio.loop = playMode === 'loop-track';
-    this.state = { ...this.state, playMode };
+    this.state = {
+      ...this.state,
+      playMode,
+      groupLoop: playMode !== 'once',
+      groupShuffle: playMode === 'shuffle',
+    };
     this.emit();
   }
 }

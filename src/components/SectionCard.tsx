@@ -5,12 +5,12 @@ import {
   ChevronRight,
   ChevronUp,
   FolderPlus,
+  Layers,
   Music,
   Pencil,
   Play,
   Plus,
   Repeat,
-  Repeat1,
   Shuffle,
   Trash2,
   Upload,
@@ -18,6 +18,45 @@ import {
 import type { PlaybackState, Section, SectionColor, Subsection, Track } from '../types';
 import { SECTION_THEMES } from '../utils/colors';
 import { TrackTile } from './TrackTile';
+
+function resolveGroupFlags(item: {
+  playMode?: string;
+  groupLoop?: boolean;
+  groupShuffle?: boolean;
+}): { groupLoop: boolean; groupShuffle: boolean } {
+  return {
+    groupLoop: item.groupLoop ?? item.playMode !== 'once',
+    groupShuffle: item.groupShuffle ?? item.playMode === 'shuffle',
+  };
+}
+
+function GroupModeTag({
+  groupLoop,
+  groupShuffle,
+}: {
+  groupLoop: boolean;
+  groupShuffle: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+      {groupLoop ? (
+        <Repeat className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+      ) : (
+        <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+      )}
+      {groupShuffle && <Shuffle className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
+      <span className="hidden sm:inline">
+        {groupLoop
+          ? groupShuffle
+            ? 'Smyčka · Náhodně'
+            : 'Smyčka'
+          : groupShuffle
+            ? 'Jednou · Náhodně'
+            : 'Jednou'}
+      </span>
+    </span>
+  );
+}
 
 export interface VisibleSubsectionEntry {
   subsection: Subsection;
@@ -118,7 +157,7 @@ function SubsectionBlock({
 }: SubsectionBlockProps) {
   const effectiveColor = subsection.color ?? parentColor;
   const theme = SECTION_THEMES[effectiveColor];
-  const playMode = subsection.playMode ?? 'loop-track';
+  const { groupLoop, groupShuffle } = resolveGroupFlags(subsection);
   const containerId = `${sectionId}::${subsection.id}`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -192,38 +231,19 @@ function SubsectionBlock({
         </button>
 
         {!editMode && subsection.tracks.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            {playMode === 'playlist' && (
-              <button
-                type="button"
-                onClick={onPlaySubsection}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
-                title="Přehrát podsekci jako playlist"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                <span>Playlist</span>
-              </button>
-            )}
-            {playMode === 'shuffle' && (
-              <button
-                type="button"
-                onClick={onPlaySubsection}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
-                title="Přehrát podsekci náhodně"
-              >
-                <Shuffle className="h-3 w-3" />
-                <span>Náhodně</span>
-              </button>
-            )}
-            {playMode === 'once' && (
-              <span
-                className="flex items-center gap-1 rounded-md bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800/70 dark:text-slate-400"
-                title="Režim podsekce: Přehrát jednou"
-              >
-                <ArrowRight className="h-3 w-3" />
-                <span>Jednou</span>
-              </span>
-            )}
+          <div className="flex items-center gap-2">
+            <div className="rounded-lg bg-slate-200/70 px-2 py-1 dark:bg-slate-800/70">
+              <GroupModeTag groupLoop={groupLoop} groupShuffle={groupShuffle} />
+            </div>
+            <button
+              type="button"
+              onClick={onPlaySubsection}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
+              title="Přehrát podsekci"
+              aria-label={`Přehrát podsekci ${subsection.name}`}
+            >
+              <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+            </button>
           </div>
         )}
 
@@ -232,22 +252,10 @@ function SubsectionBlock({
             <button
               type="button"
               onClick={onEditSubsection}
-              className="mr-0.5 hidden items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-white hover:text-slate-950 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white sm:flex"
-              title="Změnit režim přehrávání podsekce"
+              className="mr-0.5 hidden items-center rounded-lg bg-white/80 px-2 py-1 transition hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-800 sm:flex"
+              title="Změnit nastavení přehrávání podsekce"
             >
-              {playMode === 'loop-track' && <Repeat1 className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'playlist' && <Repeat className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'shuffle' && <Shuffle className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'once' && <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />}
-              <span>
-                {playMode === 'loop-track'
-                  ? 'Smyčka 1'
-                  : playMode === 'playlist'
-                    ? 'Playlist'
-                    : playMode === 'shuffle'
-                      ? 'Náhodně'
-                      : 'Jednou'}
-              </span>
+              <GroupModeTag groupLoop={groupLoop} groupShuffle={groupShuffle} />
             </button>
 
             <button
@@ -391,7 +399,7 @@ export function SectionCard({
   const theme = SECTION_THEMES[section.color];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const playMode = section.playMode ?? 'loop-track';
+  const { groupLoop, groupShuffle } = resolveGroupFlags(section);
   const tracksToShow = visibleTracks ?? section.tracks;
   const subsectionsToShow: VisibleSubsectionEntry[] =
     visibleSubsections ??
@@ -402,6 +410,10 @@ export function SectionCard({
   const isCollapsed = forceExpanded ? false : section.collapsed;
   const totalVisibleTracks =
     tracksToShow.length + subsectionsToShow.reduce((sum, s) => sum + s.tracks.length, 0);
+  const totalSectionTracks =
+    section.tracks.length +
+    (section.subsections ?? []).reduce((sum, sub) => sum + sub.tracks.length, 0);
+  const hasNonEmptySubsections = (section.subsections ?? []).some((sub) => sub.tracks.length > 0);
   const isRootDropTarget =
     dropTargetContainerId === section.id && !dropTargetTrackId;
 
@@ -476,39 +488,31 @@ export function SectionCard({
           </span>
         </button>
 
-        {!editMode && section.tracks.length > 0 && (
-          <div className="flex items-center gap-1.5">
-            {playMode === 'playlist' && (
-              <button
-                type="button"
-                onClick={onPlaySection}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
-                title="Přehrát sekci jako playlist"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Playlist</span>
-              </button>
-            )}
-            {playMode === 'shuffle' && (
-              <button
-                type="button"
-                onClick={onPlaySection}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
-                title="Přehrát sekci náhodně"
-              >
-                <Shuffle className="h-3.5 w-3.5" />
-                <span>Náhodně</span>
-              </button>
-            )}
-            {playMode === 'once' && (
-              <span
-                className="flex items-center gap-1 rounded-lg bg-slate-200/80 px-2 py-1 text-[11px] font-medium text-slate-600 dark:bg-slate-800/70 dark:text-slate-400"
-                title="Režim sekce: Přehrát jednou"
-              >
-                <ArrowRight className="h-3 w-3" />
-                <span>Jednou</span>
-              </span>
-            )}
+        {!editMode && totalSectionTracks > 0 && (
+          <div className="flex items-center gap-2">
+            <div className="rounded-lg bg-white/70 px-2 py-1 dark:bg-slate-900/60">
+              {hasNonEmptySubsections ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  <Layers className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  <span className="hidden sm:inline">Scéna</span>
+                </span>
+              ) : (
+                <GroupModeTag groupLoop={groupLoop} groupShuffle={groupShuffle} />
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onPlaySection}
+              className={`flex h-8 w-8 items-center justify-center rounded-xl transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-110`}
+              title={
+                hasNonEmptySubsections
+                  ? 'Přehrát celou sekci postupně přes podsekce'
+                  : 'Přehrát sekci'
+              }
+              aria-label={`Přehrát sekci ${section.name}`}
+            >
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            </button>
           </div>
         )}
 
@@ -517,22 +521,10 @@ export function SectionCard({
             <button
               type="button"
               onClick={onEditSection}
-              className="mr-1 hidden items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-white hover:text-slate-950 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white sm:flex"
-              title="Změnit režim přehrávání sekce"
+              className="mr-1 hidden items-center rounded-lg bg-white/80 px-2 py-1 transition hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-800 sm:flex"
+              title="Změnit nastavení přehrávání sekce"
             >
-              {playMode === 'loop-track' && <Repeat1 className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'playlist' && <Repeat className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'shuffle' && <Shuffle className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-              {playMode === 'once' && <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />}
-              <span>
-                {playMode === 'loop-track'
-                  ? 'Smyčka 1'
-                  : playMode === 'playlist'
-                    ? 'Playlist'
-                    : playMode === 'shuffle'
-                      ? 'Náhodně'
-                      : 'Jednou'}
-              </span>
+              <GroupModeTag groupLoop={groupLoop} groupShuffle={groupShuffle} />
             </button>
 
             <button

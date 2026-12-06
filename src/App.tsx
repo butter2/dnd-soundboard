@@ -39,6 +39,7 @@ import {
 import { exportProfileToDmdj, importProfileFromDmdj } from './services/packager';
 import type {
   CrossfadeDuration,
+  PlaybackScope,
   PlaybackState,
   Profile,
   Section,
@@ -71,6 +72,42 @@ type ModalState =
   | { type: 'deleteTrack'; sectionId: string; subsectionId: string | null; track: Track }
   | { type: 'videoWarning'; files: { name: string; sizeLabel: string }[] }
   | { type: 'settings' };
+
+function resolveGroupFlags(item: {
+  playMode?: SectionPlayMode;
+  groupLoop?: boolean;
+  groupShuffle?: boolean;
+}): { groupLoop: boolean; groupShuffle: boolean } {
+  return {
+    groupLoop: item.groupLoop ?? item.playMode !== 'once',
+    groupShuffle: item.groupShuffle ?? item.playMode === 'shuffle',
+  };
+}
+
+function getOrderedSceneContainers(section: Section): Array<{
+  subsection: Subsection | null;
+  tracks: Track[];
+  groupLoop: boolean;
+  groupShuffle: boolean;
+}> {
+  const list: Array<{
+    subsection: Subsection | null;
+    tracks: Track[];
+    groupLoop: boolean;
+    groupShuffle: boolean;
+  }> = [];
+  if (section.tracks.length > 0) {
+    const flags = resolveGroupFlags(section);
+    list.push({ subsection: null, tracks: section.tracks, ...flags });
+  }
+  for (const sub of section.subsections ?? []) {
+    if (sub.tracks.length > 0) {
+      const flags = resolveGroupFlags(sub);
+      list.push({ subsection: sub, tracks: sub.tracks, ...flags });
+    }
+  }
+  return list;
+}
 
 function parseContainerId(containerId: string): { sectionId: string; subsectionId: string | null } {
   const sep = containerId.indexOf('::');
@@ -162,6 +199,7 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(readCachedTheme);
   const dragStateRef = useRef<DragState | null>(null);
   const profilesRef = useRef<Profile[]>([]);
+  const playedInContainerRef = useRef<Set<string>>(new Set());
   const welcomeImportRef = useRef<HTMLInputElement>(null);
 
   profilesRef.current = profiles;
@@ -282,7 +320,13 @@ export default function App() {
       section: Section,
       subsection: Subsection | null,
       track: Track,
-      options?: { instant?: boolean; playModeOverride?: SectionPlayMode },
+      options?: {
+        instant?: boolean;
+        scope?: PlaybackScope;
+        playModeOverride?: SectionPlayMode;
+        groupLoop?: boolean;
+        groupShuffle?: boolean;
+      },
     ) => {
       try {
         const blob = await getAudioBlob(track.audioId);
@@ -291,10 +335,19 @@ export default function App() {
           return;
         }
         const effectiveColor = subsection?.color ?? section.color;
-        const effectiveMode =
+        const scope: PlaybackScope = options?.scope ?? 'track';
+        const flags = resolveGroupFlags(subsection ?? section);
+        const groupLoop = options?.groupLoop ?? flags.groupLoop;
+        const groupShuffle = options?.groupShuffle ?? flags.groupShuffle;
+        const effectiveMode: SectionPlayMode =
           options?.playModeOverride ??
-          (subsection ? subsection.playMode : section.playMode) ??
-          'loop-track';
+          (scope === 'track'
+            ? 'loop-track'
+            : groupLoop
+              ? groupShuffle
+                ? 'shuffle'
+                : 'playlist'
+              : 'once');
         const displaySectionName = subsection
           ? `${section.name} › ${subsection.name}`
           : section.name;
@@ -310,6 +363,9 @@ export default function App() {
             sectionColor: effectiveColor,
             trackTitle: track.title,
             playMode: effectiveMode,
+            scope,
+            groupLoop,
+            groupShuffle,
             trackVolume: track.volume ?? 1,
             duration: track.duration,
           },
@@ -327,12 +383,12 @@ export default function App() {
   const pickNextTrackFromList = (
     tracks: Track[],
     currentTrackId: string | null,
-    mode: SectionPlayMode,
+    shuffle: boolean,
   ): Track | null => {
     if (tracks.length === 0) return null;
     if (tracks.length === 1) return tracks[0];
 
-    if (mode === 'shuffle') {
+    if (shuffle) {
       const candidates = tracks.filter((t) => t.id !== currentTrackId);
       return candidates[Math.floor(Math.random() * candidates.length)] ?? tracks[0];
     }
@@ -353,18 +409,98 @@ export default function App() {
     return { profile, section, subsection, tracks };
   };
 
+  // Advance to next track or next subsection in scene mode (Varianta B)
+  const advancePlayback = useCallback(
+    (state: PlaybackState, manualSkip: boolean): boolean => {
+      const ctx = resolvePlaybackContext(state);
+      if (!ctx || ctx.tracks.length === 0) return false;
+
+      // Single-track mode: stay strictly inside direct section/subsection
+      if (state.scope === 'track') {
+        if (!manualSkip && state.playMode === 'once') {
+          return false;
+        }
+        const next = pickNextTrackFromList(
+          ctx.tracks,
+          state.trackId,
+          state.playMode === 'shuffle',
+        );
+        if (!next) return false;
+        void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
+          scope: 'track',
+          playModeOverride: state.playMode,
+        });
+        return true;
+      }
+
+      // Group or Scene mode: looping container stays inside itself forever (Varianta B)
+      if (state.groupLoop) {
+        const next = pickNextTrackFromList(ctx.tracks, state.trackId, state.groupShuffle);
+        if (!next) return false;
+        void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
+          scope: state.scope,
+          groupLoop: state.groupLoop,
+          groupShuffle: state.groupShuffle,
+        });
+        return true;
+      }
+
+      // Non-looping container: play remaining unplayed tracks first
+      const unplayed = ctx.tracks.filter((t) => !playedInContainerRef.current.has(t.id));
+      if (unplayed.length > 0) {
+        const next = state.groupShuffle
+          ? unplayed[Math.floor(Math.random() * unplayed.length)]
+          : unplayed[0];
+        if (next) {
+          playedInContainerRef.current.add(next.id);
+          void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
+            scope: state.scope,
+            groupLoop: false,
+            groupShuffle: state.groupShuffle,
+          });
+          return true;
+        }
+      }
+
+      // Container finished: in Scene mode, advance to the next non-empty subsection!
+      if (state.scope === 'scene') {
+        const containers = getOrderedSceneContainers(ctx.section);
+        const currentContainerIdx = containers.findIndex(
+          (c) => (c.subsection?.id ?? null) === (ctx.subsection?.id ?? null),
+        );
+        const nextContainer =
+          currentContainerIdx !== -1 ? containers[currentContainerIdx + 1] : undefined;
+        if (nextContainer) {
+          const nextTrack = nextContainer.groupShuffle
+            ? nextContainer.tracks[Math.floor(Math.random() * nextContainer.tracks.length)]
+            : nextContainer.tracks[0];
+          if (nextTrack) {
+            playedInContainerRef.current = new Set([nextTrack.id]);
+            void playTrackFromContainer(
+              ctx.profile,
+              ctx.section,
+              nextContainer.subsection,
+              nextTrack,
+              {
+                scope: 'scene',
+                groupLoop: nextContainer.groupLoop,
+                groupShuffle: nextContainer.groupShuffle,
+              },
+            );
+            return true;
+          }
+        }
+      }
+
+      return false;
+    },
+    [playTrackFromContainer],
+  );
+
   const handleNextTrack = useCallback(() => {
     const state = audioEngine.getState();
-    const ctx = resolvePlaybackContext(state);
-    if (!ctx || ctx.tracks.length === 0) return;
-
-    const next = pickNextTrackFromList(ctx.tracks, state.trackId, state.playMode);
-    if (next) {
-      void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
-        playModeOverride: state.playMode,
-      });
-    }
-  }, [playTrackFromContainer]);
+    advancePlayback(state, true);
+  }, [advancePlayback]);
 
   const handleSmartPrevTrack = useCallback(() => {
     const state = audioEngine.getState();
@@ -382,7 +518,10 @@ export default function App() {
     const prevTrack = ctx.tracks[prevIdx];
     if (prevTrack) {
       void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, prevTrack, {
+        scope: state.scope,
         playModeOverride: state.playMode,
+        groupLoop: state.groupLoop,
+        groupShuffle: state.groupShuffle,
       });
     }
   }, [playTrackFromContainer]);
@@ -390,31 +529,26 @@ export default function App() {
   // Wire auto-advance & OS Media Session prev/next callbacks
   useEffect(() => {
     audioEngine.setNavigationCallbacks({
-      onTrackEnded: (endedState) => {
-        const ctx = resolvePlaybackContext(endedState);
-        if (!ctx || ctx.tracks.length === 0) return;
-        const next = pickNextTrackFromList(ctx.tracks, endedState.trackId, endedState.playMode);
-        if (next) {
-          void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
-            playModeOverride: endedState.playMode,
-          });
-        }
-      },
+      onTrackEnded: (endedState) => advancePlayback(endedState, false),
       onPrev: handleSmartPrevTrack,
       onNext: handleNextTrack,
     });
-  }, [handleNextTrack, handleSmartPrevTrack, playTrackFromContainer]);
+  }, [advancePlayback, handleNextTrack, handleSmartPrevTrack]);
 
-  const playingSectionTrackCount = useMemo(() => {
-    if (!playback.profileId || !playback.sectionId) return 0;
+  const canSkipPlayback = useMemo(() => {
+    if (!playback.profileId || !playback.sectionId) return false;
     const profile = profiles.find((p) => p.id === playback.profileId);
     const section = profile?.sections.find((s) => s.id === playback.sectionId);
-    if (!section) return 0;
-    if (playback.subsectionId) {
-      return section.subsections?.find((sub) => sub.id === playback.subsectionId)?.tracks.length ?? 0;
+    if (!section) return false;
+    if (playback.scope === 'scene' && !playback.groupLoop) {
+      const containers = getOrderedSceneContainers(section);
+      if (containers.length > 1) return true;
     }
-    return section.tracks.length;
-  }, [profiles, playback.profileId, playback.sectionId, playback.subsectionId]);
+    if (playback.subsectionId) {
+      return (section.subsections?.find((sub) => sub.id === playback.subsectionId)?.tracks.length ?? 0) > 1;
+    }
+    return section.tracks.length > 1;
+  }, [profiles, playback.profileId, playback.sectionId, playback.subsectionId, playback.scope, playback.groupLoop]);
 
   // Refresh total storage bytes when opening Settings modal
   useEffect(() => {
@@ -728,13 +862,15 @@ export default function App() {
   const handleCreateSection = (
     name: string,
     color: SectionColor | undefined,
-    playMode: SectionPlayMode,
+    groupLoop: boolean,
+    groupShuffle: boolean,
   ) => {
     const newSection: Section = {
       id: createId(),
       name,
       color: color ?? 'emerald',
-      playMode,
+      groupLoop,
+      groupShuffle,
       collapsed: false,
       tracks: [],
     };
@@ -749,17 +885,17 @@ export default function App() {
     section: Section,
     name: string,
     color: SectionColor | undefined,
-    playMode: SectionPlayMode,
+    groupLoop: boolean,
+    groupShuffle: boolean,
   ) => {
     updateActiveProfile((p) => ({
       ...p,
       sections: p.sections.map((s) =>
-        s.id === section.id ? { ...s, name, color: color ?? s.color, playMode } : s,
+        s.id === section.id
+          ? { ...s, name, color: color ?? s.color, groupLoop, groupShuffle }
+          : s,
       ),
     }));
-    if (playback.sectionId === section.id && !playback.subsectionId) {
-      audioEngine.setPlayMode(playMode);
-    }
     setModal({ type: 'none' });
   };
 
@@ -804,13 +940,15 @@ export default function App() {
     sectionId: string,
     name: string,
     color: SectionColor | undefined,
-    playMode: SectionPlayMode,
+    groupLoop: boolean,
+    groupShuffle: boolean,
   ) => {
     const newSub: Subsection = {
       id: createId(),
       name,
       color,
-      playMode,
+      groupLoop,
+      groupShuffle,
       collapsed: false,
       tracks: [],
     };
@@ -830,7 +968,8 @@ export default function App() {
     subsection: Subsection,
     name: string,
     color: SectionColor | undefined,
-    playMode: SectionPlayMode,
+    groupLoop: boolean,
+    groupShuffle: boolean,
   ) => {
     updateActiveProfile((p) => ({
       ...p,
@@ -839,15 +978,14 @@ export default function App() {
           ? {
               ...s,
               subsections: (s.subsections ?? []).map((sub) =>
-                sub.id === subsection.id ? { ...sub, name, color, playMode } : sub,
+                sub.id === subsection.id
+                  ? { ...sub, name, color, groupLoop, groupShuffle }
+                  : sub,
               ),
             }
           : s,
       ),
     }));
-    if (playback.sectionId === sectionId && playback.subsectionId === subsection.id) {
-      audioEngine.setPlayMode(playMode);
-    }
     setModal({ type: 'none' });
   };
 
@@ -979,31 +1117,47 @@ export default function App() {
 
   const handlePlayTrack = async (section: Section, subsection: Subsection | null, track: Track) => {
     if (!activeProfile) return;
-    await playTrackFromContainer(activeProfile, section, subsection, track, { instant: editMode });
+    playedInContainerRef.current = new Set([track.id]);
+    await playTrackFromContainer(activeProfile, section, subsection, track, {
+      instant: editMode,
+      scope: 'track',
+      playModeOverride: 'loop-track',
+    });
   };
 
   const handlePlaySection = async (section: Section) => {
-    if (!activeProfile || section.tracks.length === 0) return;
-    const mode = section.playMode ?? 'playlist';
-    const track =
-      mode === 'shuffle'
-        ? pickNextTrackFromList(section.tracks, playback.trackId, 'shuffle')
-        : section.tracks[0];
+    if (!activeProfile) return;
+    const containers = getOrderedSceneContainers(section);
+    if (containers.length === 0) return;
+
+    const hasSubsections = (section.subsections ?? []).some((sub) => sub.tracks.length > 0);
+    const scope: PlaybackScope = hasSubsections ? 'scene' : 'group';
+    const first = containers[0];
+    const track = first.groupShuffle
+      ? pickNextTrackFromList(first.tracks, playback.trackId, true)
+      : first.tracks[0];
     if (track) {
-      await playTrackFromContainer(activeProfile, section, null, track, { playModeOverride: mode });
+      playedInContainerRef.current = new Set([track.id]);
+      await playTrackFromContainer(activeProfile, section, first.subsection, track, {
+        scope,
+        groupLoop: first.groupLoop,
+        groupShuffle: first.groupShuffle,
+      });
     }
   };
 
   const handlePlaySubsection = async (section: Section, subsection: Subsection) => {
     if (!activeProfile || subsection.tracks.length === 0) return;
-    const mode = subsection.playMode ?? 'playlist';
-    const track =
-      mode === 'shuffle'
-        ? pickNextTrackFromList(subsection.tracks, playback.trackId, 'shuffle')
-        : subsection.tracks[0];
+    const flags = resolveGroupFlags(subsection);
+    const track = flags.groupShuffle
+      ? pickNextTrackFromList(subsection.tracks, playback.trackId, true)
+      : subsection.tracks[0];
     if (track) {
+      playedInContainerRef.current = new Set([track.id]);
       await playTrackFromContainer(activeProfile, section, subsection, track, {
-        playModeOverride: mode,
+        scope: 'group',
+        groupLoop: flags.groupLoop,
+        groupShuffle: flags.groupShuffle,
       });
     }
   };
@@ -1427,7 +1581,7 @@ export default function App() {
       {!editMode && profiles.length > 0 && (
         <DjBar
           playback={playback}
-          canSkip={playingSectionTrackCount > 1}
+          canSkip={canSkipPlayback}
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
           onPrev={handleSmartPrevTrack}
           onNext={handleNextTrack}
@@ -1495,7 +1649,8 @@ export default function App() {
         title="Nová sekce"
         initialName=""
         initialColor="emerald"
-        initialPlayMode="loop-track"
+        initialGroupLoop={true}
+        initialGroupShuffle={false}
         confirmLabel="Vytvořit"
         onConfirm={handleCreateSection}
         onClose={() => setModal({ type: 'none' })}
@@ -1506,12 +1661,17 @@ export default function App() {
         title="Upravit sekci"
         initialName={modal.type === 'editSection' ? modal.section.name : ''}
         initialColor={modal.type === 'editSection' ? modal.section.color : 'slate'}
-        initialPlayMode={
-          modal.type === 'editSection' ? (modal.section.playMode ?? 'loop-track') : 'loop-track'
+        initialGroupLoop={
+          modal.type === 'editSection' ? resolveGroupFlags(modal.section).groupLoop : true
+        }
+        initialGroupShuffle={
+          modal.type === 'editSection' ? resolveGroupFlags(modal.section).groupShuffle : false
         }
         confirmLabel="Uložit"
-        onConfirm={(name, color, playMode) => {
-          if (modal.type === 'editSection') handleEditSection(modal.section, name, color, playMode);
+        onConfirm={(name, color, groupLoop, groupShuffle) => {
+          if (modal.type === 'editSection') {
+            handleEditSection(modal.section, name, color, groupLoop, groupShuffle);
+          }
         }}
         onClose={() => setModal({ type: 'none' })}
       />
@@ -1539,11 +1699,12 @@ export default function App() {
         initialColor={undefined}
         inheritedColor={modal.type === 'createSubsection' ? modal.section.color : 'emerald'}
         allowInheritColor
-        initialPlayMode="loop-track"
+        initialGroupLoop={true}
+        initialGroupShuffle={false}
         confirmLabel="Vytvořit"
-        onConfirm={(name, color, playMode) => {
+        onConfirm={(name, color, groupLoop, groupShuffle) => {
           if (modal.type === 'createSubsection') {
-            handleCreateSubsection(modal.section.id, name, color, playMode);
+            handleCreateSubsection(modal.section.id, name, color, groupLoop, groupShuffle);
           }
         }}
         onClose={() => setModal({ type: 'none' })}
@@ -1558,15 +1719,23 @@ export default function App() {
         initialColor={modal.type === 'editSubsection' ? modal.subsection.color : undefined}
         inheritedColor={modal.type === 'editSubsection' ? modal.section.color : 'emerald'}
         allowInheritColor
-        initialPlayMode={
-          modal.type === 'editSubsection'
-            ? (modal.subsection.playMode ?? 'loop-track')
-            : 'loop-track'
+        initialGroupLoop={
+          modal.type === 'editSubsection' ? resolveGroupFlags(modal.subsection).groupLoop : true
+        }
+        initialGroupShuffle={
+          modal.type === 'editSubsection' ? resolveGroupFlags(modal.subsection).groupShuffle : false
         }
         confirmLabel="Uložit"
-        onConfirm={(name, color, playMode) => {
+        onConfirm={(name, color, groupLoop, groupShuffle) => {
           if (modal.type === 'editSubsection') {
-            handleEditSubsection(modal.section.id, modal.subsection, name, color, playMode);
+            handleEditSubsection(
+              modal.section.id,
+              modal.subsection,
+              name,
+              color,
+              groupLoop,
+              groupShuffle,
+            );
           }
         }}
         onClose={() => setModal({ type: 'none' })}

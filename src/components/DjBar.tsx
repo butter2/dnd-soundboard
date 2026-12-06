@@ -5,10 +5,10 @@ import {
   Play,
   Repeat,
   Repeat1,
-  Settings,
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Wind,
@@ -103,6 +103,16 @@ export function DjBar({
   const volumePercent = Math.round(playback.volume * 100);
   const activeModeMeta =
     PLAY_MODE_OPTIONS.find((m) => m.value === playback.playMode) ?? PLAY_MODE_OPTIONS[0];
+  const groupTagLabel =
+    playback.scope === 'track'
+      ? activeModeMeta.label
+      : playback.groupLoop
+        ? playback.groupShuffle
+          ? 'Smyčka · Náhodně'
+          : 'Smyčka'
+        : playback.groupShuffle
+          ? 'Jednou · Náhodně'
+          : 'Jednou';
 
   return (
     <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#0d121c]/95 dark:shadow-[0_-8px_32px_rgba(0,0,0,0.6)]">
@@ -150,9 +160,16 @@ export function DjBar({
                     : 'Připraveno k přehrávání'}
                 </span>
                 {hasTrack && (
-                  <span className="hidden shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800/90 dark:text-slate-300 sm:inline">
-                    {activeModeMeta.label}
-                  </span>
+                  <>
+                    <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
+                      {groupTagLabel}
+                    </span>
+                    {playback.scope === 'scene' && (
+                      <span className="hidden shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 sm:inline">
+                        Scéna
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -304,7 +321,7 @@ export function DjBar({
                   aria-label="Nastavení přehrávání"
                   aria-expanded={openPopover === 'settings'}
                 >
-                  <Settings className="h-5 w-5" />
+                  <SlidersHorizontal className="h-5 w-5" />
                   {playback.crossfadeEnabled && (
                     <span
                       className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-500 dark:bg-amber-400"

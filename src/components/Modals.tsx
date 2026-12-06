@@ -1,32 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   HardDrive,
   Monitor,
   Moon,
   Repeat,
-  Repeat1,
   Shuffle,
   Sun,
   X,
 } from 'lucide-react';
-import type { SectionColor, SectionPlayMode, ThemeMode } from '../types';
+import type { SectionColor, ThemeMode } from '../types';
 import { SECTION_COLORS, SECTION_THEMES } from '../utils/colors';
 import { formatBytes } from '../utils/format';
-
-const PLAY_MODE_OPTIONS: {
-  value: SectionPlayMode;
-  label: string;
-  hint: string;
-  Icon: typeof Repeat1;
-}[] = [
-  { value: 'loop-track', label: 'Smyčka skladby', hint: 'Opakuje vybranou', Icon: Repeat1 },
-  { value: 'playlist', label: 'Playlist', hint: 'Hraje sekci postupně', Icon: Repeat },
-  { value: 'shuffle', label: 'Náhodně', hint: 'Náhodný výběr v sekci', Icon: Shuffle },
-  { value: 'once', label: 'Jednou', hint: 'Dohraje a zastaví', Icon: ArrowRight },
-];
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; Icon: typeof Moon }[] = [
   { value: 'dark', label: 'Tmavý', Icon: Moon },
@@ -150,9 +136,15 @@ interface SectionModalProps {
   initialColor?: SectionColor;
   inheritedColor?: SectionColor;
   allowInheritColor?: boolean;
-  initialPlayMode: SectionPlayMode;
+  initialGroupLoop: boolean;
+  initialGroupShuffle: boolean;
   confirmLabel?: string;
-  onConfirm: (name: string, color: SectionColor | undefined, playMode: SectionPlayMode) => void;
+  onConfirm: (
+    name: string,
+    color: SectionColor | undefined,
+    groupLoop: boolean,
+    groupShuffle: boolean,
+  ) => void;
   onClose: () => void;
 }
 
@@ -165,23 +157,26 @@ export function SectionModal({
   initialColor,
   inheritedColor = 'emerald',
   allowInheritColor = false,
-  initialPlayMode,
+  initialGroupLoop,
+  initialGroupShuffle,
   confirmLabel = 'Uložit',
   onConfirm,
   onClose,
 }: SectionModalProps) {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState<SectionColor | undefined>(initialColor);
-  const [playMode, setPlayMode] = useState<SectionPlayMode>(initialPlayMode);
+  const [groupLoop, setGroupLoop] = useState(initialGroupLoop);
+  const [groupShuffle, setGroupShuffle] = useState(initialGroupShuffle);
   const backdropProps = useBackdropClose(onClose);
 
   useEffect(() => {
     if (open) {
       setName(initialName);
       setColor(initialColor);
-      setPlayMode(initialPlayMode);
+      setGroupLoop(initialGroupLoop);
+      setGroupShuffle(initialGroupShuffle);
     }
-  }, [open, initialName, initialColor, initialPlayMode]);
+  }, [open, initialName, initialColor, initialGroupLoop, initialGroupShuffle]);
 
   if (!open) return null;
 
@@ -189,7 +184,7 @@ export function SectionModal({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
-    onConfirm(trimmed, allowInheritColor ? color : (color ?? 'slate'), playMode);
+    onConfirm(trimmed, allowInheritColor ? color : (color ?? 'slate'), groupLoop, groupShuffle);
   };
 
   return (
@@ -273,37 +268,54 @@ export function SectionModal({
 
         <div className="mt-4">
           <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">
-            Režim přehrávání
+            Přehrávání skupiny (tlačítko ▶)
           </span>
-          <div className="grid grid-cols-2 gap-2">
-            {PLAY_MODE_OPTIONS.map((opt) => {
-              const selected = playMode === opt.value;
-              const Icon = opt.Icon;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setPlayMode(opt.value)}
-                  className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                    selected
-                      ? 'border-amber-500 bg-amber-50 text-amber-950 dark:border-amber-400 dark:bg-amber-500/15 dark:text-amber-100'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-700/80 dark:bg-[#0b0e14] dark:text-slate-300 dark:hover:border-slate-600'
-                  }`}
-                >
-                  <Icon
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      selected ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold leading-tight">{opt.label}</div>
-                    <div className="mt-0.5 text-[11px] leading-tight text-slate-500 dark:text-slate-400">
-                      {opt.hint}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700/80 dark:bg-[#0b0e14]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Repeat className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Smyčka skupiny</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Při vypnutí po dohrání skončí (ve scéně přejde dál).
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupLoop((v) => !v)}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  groupLoop
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {groupLoop ? 'Zapnuto' : 'Vypnuto'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700/80 dark:bg-[#0b0e14]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Shuffle className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Náhodné pořadí</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Skladby ve skupině se vybírají náhodně.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupShuffle((v) => !v)}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  groupShuffle
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {groupShuffle ? 'Zapnuto' : 'Vypnuto'}
+              </button>
+            </div>
           </div>
         </div>
 

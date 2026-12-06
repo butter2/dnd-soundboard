@@ -109,6 +109,8 @@ export async function exportProfileToDmdj(
         name: sub.name,
         ...(sub.color ? { color: sub.color } : {}),
         playMode: sub.playMode ?? 'loop-track',
+        groupLoop: sub.groupLoop ?? sub.playMode !== 'once',
+        groupShuffle: sub.groupShuffle ?? sub.playMode === 'shuffle',
         tracks: subTracks,
       });
     }
@@ -117,6 +119,8 @@ export async function exportProfileToDmdj(
       name: section.name,
       color: section.color,
       playMode: section.playMode ?? 'loop-track',
+      groupLoop: section.groupLoop ?? section.playMode !== 'once',
+      groupShuffle: section.groupShuffle ?? section.playMode === 'shuffle',
       tracks: manifestTracks,
       ...(manifestSubsections.length > 0 ? { subsections: manifestSubsections } : {}),
     });
@@ -262,22 +266,36 @@ export async function importProfileFromDmdj(
       for (const rawSub of rawSection.subsections) {
         const subRawTracks = Array.isArray(rawSub.tracks) ? rawSub.tracks : [];
         const subTracks = await unpackTracks(subRawTracks);
+        const subPlayMode = normalizePlayMode(rawSub.playMode);
         subsections.push({
           id: createId(),
           name: rawSub.name || 'Podsekce',
           color: rawSub.color && isValidSectionColor(rawSub.color) ? rawSub.color : undefined,
-          playMode: normalizePlayMode(rawSub.playMode),
+          playMode: subPlayMode,
+          groupLoop:
+            typeof rawSub.groupLoop === 'boolean' ? rawSub.groupLoop : subPlayMode !== 'once',
+          groupShuffle:
+            typeof rawSub.groupShuffle === 'boolean'
+              ? rawSub.groupShuffle
+              : subPlayMode === 'shuffle',
           collapsed: false,
           tracks: subTracks,
         });
       }
     }
 
+    const secPlayMode = normalizePlayMode(rawSection.playMode);
     sections.push({
       id: createId(),
       name: rawSection.name || 'Sekce',
       color: isValidSectionColor(rawSection.color) ? rawSection.color : 'slate',
-      playMode: normalizePlayMode(rawSection.playMode),
+      playMode: secPlayMode,
+      groupLoop:
+        typeof rawSection.groupLoop === 'boolean' ? rawSection.groupLoop : secPlayMode !== 'once',
+      groupShuffle:
+        typeof rawSection.groupShuffle === 'boolean'
+          ? rawSection.groupShuffle
+          : secPlayMode === 'shuffle',
       collapsed: false,
       tracks,
       ...(subsections.length > 0 ? { subsections } : {}),

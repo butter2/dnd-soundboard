@@ -7,12 +7,14 @@ Formát vychází ze standardu [Keep a Changelog](https://keepachangelog.com/cs/
 
 ### Přidáno
 - **Podsekce uvnitř sekcí (Scéna → Podsekce):**
-  - Možnost přidávat do libovolné sekce podsekce (např. *Intro*, *Ambience*, *Boj*) s vlastním režimem přehrávání (*Smyčka 1 / Playlist / Náhodně / Jednou*) a zděděnou nebo vlastní akcentní barvou.
-  - Samostatná tlačítka `▶ Playlist` / `🔀 Náhodně` v hlavičkách podsekcí; automatický posun playlistu i `⏮` / `⏭` pracují přesně v rámci aktivní podsekce.
+  - Možnost přidávat do libovolné sekce podsekce (např. *Intro*, *Ambience*, *Boj*) se zděděnou nebo vlastní akcentní barvou a samostatným nastavením **Smyčky skupiny** a **Náhodného pořadí**.
+  - Tlačítko `▶` + tag smyčky v hlavičce každé sekce i podsekce: u hlavní sekce s podsekcemi spouští sekvenční přehrávání celé scény (podsekce bez smyčky plynule přejde na další podsekci; podsekce se smyčkou zůstane hrát dokola), zatímco kliknutí na konkrétní skladbu zůstává v rámci její přímé sekce/podsekce.
   - Plná podpora Drag & Drop skladeb mezi sekcemi i podsekcemi, vyhledávání i ukládání do `.dmdj` balíčků (zpětně kompatibilní s `v1.0.0`).
+- **Ovládání přehrávače:** ikona nastavení zvuku ve spodní liště změněna na posuvníky / ekvalizér (`SlidersHorizontal`) pro jasné odlišení od nastavení aplikace.
 
 ### Opraveno
 - **Klávesnice na tabletu při úpravě sekcí:** Dialog *Upravit sekci / podsekci* už automaticky nevyvolává virtuální klávesnici, dokud uživatel sám neklepne do pole názvu (při zakládání nové sekce zůstává fokus zapnutý).
+- **Zavírání dialogů při výběru textu:** Označení textu myší s uvolněním mimo okno už omylem nezavře otevřený dialog.
 
 ## [1.0.0] - 2026-12-06
 

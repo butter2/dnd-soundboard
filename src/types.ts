@@ -20,12 +20,15 @@ export interface Track {
 }
 
 export type SectionPlayMode = 'loop-track' | 'playlist' | 'shuffle' | 'once';
+export type PlaybackScope = 'track' | 'group' | 'scene';
 
 export interface Subsection {
   id: string;
   name: string;
   color?: SectionColor; // undefined = inherit parent section color
-  playMode?: SectionPlayMode; // default 'loop-track'
+  playMode?: SectionPlayMode; // legacy compatibility
+  groupLoop?: boolean; // default true
+  groupShuffle?: boolean; // default false
   collapsed: boolean;
   tracks: Track[];
 }
@@ -34,7 +37,9 @@ export interface Section {
   id: string;
   name: string;
   color: SectionColor;
-  playMode?: SectionPlayMode; // default 'loop-track'
+  playMode?: SectionPlayMode; // legacy compatibility
+  groupLoop?: boolean; // default true
+  groupShuffle?: boolean; // default false
   collapsed: boolean;
   tracks: Track[];
   subsections?: Subsection[];
@@ -73,6 +78,8 @@ export interface DmdjManifestSubsection {
   name: string;
   color?: SectionColor;
   playMode?: SectionPlayMode;
+  groupLoop?: boolean;
+  groupShuffle?: boolean;
   tracks: DmdjManifestTrack[];
 }
 
@@ -80,6 +87,8 @@ export interface DmdjManifestSection {
   name: string;
   color: SectionColor;
   playMode?: SectionPlayMode;
+  groupLoop?: boolean;
+  groupShuffle?: boolean;
   tracks: DmdjManifestTrack[];
   subsections?: DmdjManifestSubsection[];
 }
@@ -107,6 +116,9 @@ export interface PlaybackState {
   currentTime: number;
   duration: number;
   playMode: SectionPlayMode;
+  scope: PlaybackScope;
+  groupLoop: boolean;
+  groupShuffle: boolean;
   volume: number;
   crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;
