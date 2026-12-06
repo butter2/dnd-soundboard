@@ -115,10 +115,9 @@ export interface PlaybackState {
   isFadingOut: boolean;
   currentTime: number;
   duration: number;
-  playMode: SectionPlayMode;
   scope: PlaybackScope;
-  groupLoop: boolean;
-  groupShuffle: boolean;
+  loop: boolean;
+  shuffle: boolean;
   volume: number;
   crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;

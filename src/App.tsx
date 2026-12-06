@@ -320,12 +320,13 @@ export default function App() {
       section: Section,
       subsection: Subsection | null,
       track: Track,
-      options?: {
+      options: {
         instant?: boolean;
-        scope?: PlaybackScope;
-        playModeOverride?: SectionPlayMode;
-        groupLoop?: boolean;
-        groupShuffle?: boolean;
+        toggleIfSame?: boolean;
+        restartIfSame?: boolean;
+        scope: PlaybackScope;
+        loop: boolean;
+        shuffle: boolean;
       },
     ) => {
       try {
@@ -335,19 +336,6 @@ export default function App() {
           return;
         }
         const effectiveColor = subsection?.color ?? section.color;
-        const scope: PlaybackScope = options?.scope ?? 'track';
-        const flags = resolveGroupFlags(subsection ?? section);
-        const groupLoop = options?.groupLoop ?? flags.groupLoop;
-        const groupShuffle = options?.groupShuffle ?? flags.groupShuffle;
-        const effectiveMode: SectionPlayMode =
-          options?.playModeOverride ??
-          (scope === 'track'
-            ? 'loop-track'
-            : groupLoop
-              ? groupShuffle
-                ? 'shuffle'
-                : 'playlist'
-              : 'once');
         const displaySectionName = subsection
           ? `${section.name} › ${subsection.name}`
           : section.name;
@@ -362,15 +350,18 @@ export default function App() {
             sectionName: displaySectionName,
             sectionColor: effectiveColor,
             trackTitle: track.title,
-            playMode: effectiveMode,
-            scope,
-            groupLoop,
-            groupShuffle,
+            scope: options.scope,
+            loop: options.loop,
+            shuffle: options.shuffle,
             trackVolume: track.volume ?? 1,
             duration: track.duration,
           },
           blob,
-          { instant: options?.instant ?? false },
+          {
+            instant: options.instant ?? false,
+            toggleIfSame: options.toggleIfSame ?? false,
+            restartIfSame: options.restartIfSame ?? false,
+          },
         );
       } catch (err) {
         console.error('Playback error:', err);
@@ -409,38 +400,40 @@ export default function App() {
     return { profile, section, subsection, tracks };
   };
 
-  // Advance to next track or next subsection in scene mode (Varianta B)
+  // Advance to next track or next subsection in scene mode
   const advancePlayback = useCallback(
     (state: PlaybackState, manualSkip: boolean): boolean => {
       const ctx = resolvePlaybackContext(state);
       if (!ctx || ctx.tracks.length === 0) return false;
 
-      // Single-track mode: stay strictly inside direct section/subsection
+      // Single-track mode: never leaves its direct section/subsection
       if (state.scope === 'track') {
-        if (!manualSkip && state.playMode === 'once') {
+        if (!manualSkip) {
+          // If loop was true, native audio.loop already looped it; if false, stop cleanly
           return false;
         }
-        const next = pickNextTrackFromList(
-          ctx.tracks,
-          state.trackId,
-          state.playMode === 'shuffle',
-        );
+        const next = pickNextTrackFromList(ctx.tracks, state.trackId, false);
         if (!next) return false;
         void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
           scope: 'track',
-          playModeOverride: state.playMode,
+          loop: state.loop,
+          shuffle: false,
         });
         return true;
       }
 
-      // Group or Scene mode: looping container stays inside itself forever (Varianta B)
-      if (state.groupLoop) {
-        const next = pickNextTrackFromList(ctx.tracks, state.trackId, state.groupShuffle);
+      // Group or Scene mode: looping container stays inside itself forever
+      if (state.loop) {
+        const next = pickNextTrackFromList(ctx.tracks, state.trackId, state.shuffle);
         if (!next) return false;
+        if (next.id === state.trackId) {
+          void audioEngine.replayCurrentTrack();
+          return true;
+        }
         void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
           scope: state.scope,
-          groupLoop: state.groupLoop,
-          groupShuffle: state.groupShuffle,
+          loop: true,
+          shuffle: state.shuffle,
         });
         return true;
       }
@@ -448,15 +441,15 @@ export default function App() {
       // Non-looping container: play remaining unplayed tracks first
       const unplayed = ctx.tracks.filter((t) => !playedInContainerRef.current.has(t.id));
       if (unplayed.length > 0) {
-        const next = state.groupShuffle
+        const next = state.shuffle
           ? unplayed[Math.floor(Math.random() * unplayed.length)]
           : unplayed[0];
         if (next) {
           playedInContainerRef.current.add(next.id);
           void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, next, {
             scope: state.scope,
-            groupLoop: false,
-            groupShuffle: state.groupShuffle,
+            loop: false,
+            shuffle: state.shuffle,
           });
           return true;
         }
@@ -483,8 +476,8 @@ export default function App() {
               nextTrack,
               {
                 scope: 'scene',
-                groupLoop: nextContainer.groupLoop,
-                groupShuffle: nextContainer.groupShuffle,
+                loop: nextContainer.groupLoop,
+                shuffle: nextContainer.groupShuffle,
               },
             );
             return true;
@@ -519,9 +512,8 @@ export default function App() {
     if (prevTrack) {
       void playTrackFromContainer(ctx.profile, ctx.section, ctx.subsection, prevTrack, {
         scope: state.scope,
-        playModeOverride: state.playMode,
-        groupLoop: state.groupLoop,
-        groupShuffle: state.groupShuffle,
+        loop: state.loop,
+        shuffle: state.shuffle,
       });
     }
   }, [playTrackFromContainer]);
@@ -540,7 +532,7 @@ export default function App() {
     const profile = profiles.find((p) => p.id === playback.profileId);
     const section = profile?.sections.find((s) => s.id === playback.sectionId);
     if (!section) return false;
-    if (playback.scope === 'scene' && !playback.groupLoop) {
+    if (playback.scope === 'scene' && !playback.loop) {
       const containers = getOrderedSceneContainers(section);
       if (containers.length > 1) return true;
     }
@@ -548,7 +540,7 @@ export default function App() {
       return (section.subsections?.find((sub) => sub.id === playback.subsectionId)?.tracks.length ?? 0) > 1;
     }
     return section.tracks.length > 1;
-  }, [profiles, playback.profileId, playback.sectionId, playback.subsectionId, playback.scope, playback.groupLoop]);
+  }, [profiles, playback.profileId, playback.sectionId, playback.subsectionId, playback.scope, playback.loop]);
 
   // Refresh total storage bytes when opening Settings modal
   useEffect(() => {
@@ -1120,8 +1112,10 @@ export default function App() {
     playedInContainerRef.current = new Set([track.id]);
     await playTrackFromContainer(activeProfile, section, subsection, track, {
       instant: editMode,
+      toggleIfSame: true,
       scope: 'track',
-      playModeOverride: 'loop-track',
+      loop: true,
+      shuffle: false,
     });
   };
 
@@ -1132,16 +1126,19 @@ export default function App() {
 
     const hasSubsections = (section.subsections ?? []).some((sub) => sub.tracks.length > 0);
     const scope: PlaybackScope = hasSubsections ? 'scene' : 'group';
+
     const first = containers[0];
     const track = first.groupShuffle
-      ? pickNextTrackFromList(first.tracks, playback.trackId, true)
+      ? pickNextTrackFromList(first.tracks, null, true)
       : first.tracks[0];
     if (track) {
       playedInContainerRef.current = new Set([track.id]);
       await playTrackFromContainer(activeProfile, section, first.subsection, track, {
+        toggleIfSame: false,
+        restartIfSame: true,
         scope,
-        groupLoop: first.groupLoop,
-        groupShuffle: first.groupShuffle,
+        loop: first.groupLoop,
+        shuffle: first.groupShuffle,
       });
     }
   };
@@ -1149,15 +1146,18 @@ export default function App() {
   const handlePlaySubsection = async (section: Section, subsection: Subsection) => {
     if (!activeProfile || subsection.tracks.length === 0) return;
     const flags = resolveGroupFlags(subsection);
+
     const track = flags.groupShuffle
-      ? pickNextTrackFromList(subsection.tracks, playback.trackId, true)
+      ? pickNextTrackFromList(subsection.tracks, null, true)
       : subsection.tracks[0];
     if (track) {
       playedInContainerRef.current = new Set([track.id]);
       await playTrackFromContainer(activeProfile, section, subsection, track, {
+        toggleIfSame: false,
+        restartIfSame: true,
         scope: 'group',
-        groupLoop: flags.groupLoop,
-        groupShuffle: flags.groupShuffle,
+        loop: flags.groupLoop,
+        shuffle: flags.groupShuffle,
       });
     }
   };
@@ -1585,7 +1585,8 @@ export default function App() {
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
           onPrev={handleSmartPrevTrack}
           onNext={handleNextTrack}
-          onPlayModeChange={(mode) => audioEngine.setPlayMode(mode)}
+          onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
+          onToggleShuffle={() => audioEngine.setShuffle(!playback.shuffle)}
           onToggleCrossfade={handleToggleCrossfade}
           onCrossfadeChange={handleCrossfadeChange}
           onVolumeChange={handleVolumeChange}

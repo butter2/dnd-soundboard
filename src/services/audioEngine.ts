@@ -3,7 +3,6 @@ import type {
   PlaybackScope,
   PlaybackState,
   SectionColor,
-  SectionPlayMode,
 } from '../types';
 
 export interface PlayTrackMeta {
@@ -15,10 +14,9 @@ export interface PlayTrackMeta {
   sectionName: string;
   sectionColor: SectionColor;
   trackTitle: string;
-  playMode: SectionPlayMode;
-  scope?: PlaybackScope;
-  groupLoop?: boolean;
-  groupShuffle?: boolean;
+  scope: PlaybackScope;
+  loop: boolean;
+  shuffle: boolean;
   trackVolume: number;
   duration: number;
 }
@@ -60,10 +58,9 @@ class DualDeckAudioEngine {
     isFadingOut: false,
     currentTime: 0,
     duration: 0,
-    playMode: 'loop-track',
     scope: 'track',
-    groupLoop: true,
-    groupShuffle: false,
+    loop: true,
+    shuffle: false,
     volume: 0.85,
     crossfadeEnabled: true,
     crossfadeSec: 2,
@@ -334,20 +331,74 @@ class DualDeckAudioEngine {
   public async playTrack(
     meta: PlayTrackMeta,
     blob: Blob,
-    options?: { instant?: boolean },
+    options?: { instant?: boolean; toggleIfSame?: boolean; restartIfSame?: boolean },
   ): Promise<void> {
     const active = this.getActiveDeck();
     const instant = options?.instant ?? false;
+    const toggleIfSame = options?.toggleIfSame ?? false;
+    const restartIfSame = options?.restartIfSame ?? false;
     const useFade = !instant && this.state.crossfadeEnabled;
     const fadeMs = this.state.crossfadeSec * 1000;
 
-    // Clicking the currently loaded track toggles play/pause (or cancels fade-out)
+    // Same track already loaded on active deck
     if (active.trackId === meta.trackId && active.objectUrl) {
+      if (!toggleIfSame) {
+        this.cancelFade(active);
+        active.audio.loop = meta.scope === 'track' && meta.loop;
+        if (restartIfSame) {
+          try {
+            active.audio.currentTime = 0;
+          } catch {
+            // Ignore
+          }
+        }
+        this.state = {
+          ...this.state,
+          profileId: meta.profileId,
+          sectionId: meta.sectionId,
+          subsectionId: meta.subsectionId ?? null,
+          sectionName: meta.sectionName,
+          sectionColor: meta.sectionColor,
+          scope: meta.scope,
+          loop: meta.loop,
+          shuffle: meta.shuffle,
+          ...(restartIfSame ? { currentTime: 0 } : {}),
+        };
+        this.updateMediaSessionMetadata(meta);
+        if (restartIfSame) {
+          if (useFade) {
+            active.gain = 0;
+            this.applyDeckVolume(active);
+            await active.audio.play();
+            this.fadeDeck(active, 0, 1, fadeMs, 'fadeIn');
+          } else {
+            active.gain = 1;
+            this.applyDeckVolume(active);
+            await active.audio.play();
+          }
+          this.state = { ...this.state, isPlaying: true, isFadingOut: false, currentTime: 0 };
+          this.startProgressPolling();
+          this.updateMediaSessionState('playing');
+          this.emit();
+        } else if (this.state.isFadingOut || active.audio.paused) {
+          await this.resume(instant);
+        } else {
+          this.emit();
+        }
+        return;
+      }
+
       if (this.state.isFadingOut) {
         this.cancelFade(active);
         this.state = { ...this.state, isFadingOut: false, isPlaying: true };
         if (useFade) {
-          this.fadeDeck(active, active.gain, 1, Math.max(400, Math.round(fadeMs * (1 - active.gain))), 'fadeIn');
+          this.fadeDeck(
+            active,
+            active.gain,
+            1,
+            Math.max(400, Math.round(fadeMs * (1 - active.gain))),
+            'fadeIn',
+          );
         } else {
           active.gain = 1;
           this.applyDeckVolume(active);
@@ -382,7 +433,7 @@ class DualDeckAudioEngine {
     incoming.trackId = meta.trackId;
     incoming.trackVolume = clamp(meta.trackVolume, 0.1, 1);
     incoming.audio.src = url;
-    incoming.audio.loop = meta.playMode === 'loop-track';
+    incoming.audio.loop = meta.scope === 'track' && meta.loop;
     incoming.audio.currentTime = 0;
 
     const outgoingWasPlaying = !outgoing.audio.paused && outgoing.trackId !== null;
@@ -403,10 +454,9 @@ class DualDeckAudioEngine {
       isFadingOut: false,
       currentTime: 0,
       duration: meta.duration,
-      playMode: meta.playMode,
-      scope: meta.scope ?? 'track',
-      groupLoop: meta.groupLoop ?? meta.playMode !== 'once',
-      groupShuffle: meta.groupShuffle ?? meta.playMode === 'shuffle',
+      scope: meta.scope,
+      loop: meta.loop,
+      shuffle: meta.shuffle,
     };
 
     this.updateMediaSessionMetadata(meta);
@@ -617,15 +667,33 @@ class DualDeckAudioEngine {
     this.emit();
   }
 
-  public setPlayMode(playMode: SectionPlayMode): void {
+  public async replayCurrentTrack(): Promise<void> {
     const active = this.getActiveDeck();
-    active.audio.loop = playMode === 'loop-track';
-    this.state = {
-      ...this.state,
-      playMode,
-      groupLoop: playMode !== 'once',
-      groupShuffle: playMode === 'shuffle',
-    };
+    if (!active.trackId || !active.objectUrl) return;
+    this.cancelFade(active);
+    try {
+      active.audio.currentTime = 0;
+    } catch {
+      // Ignore
+    }
+    active.gain = 1;
+    this.applyDeckVolume(active);
+    await active.audio.play();
+    this.state = { ...this.state, isPlaying: true, isFadingOut: false, currentTime: 0 };
+    this.startProgressPolling();
+    this.updateMediaSessionState('playing');
+    this.emit();
+  }
+
+  public setLoop(loop: boolean): void {
+    const active = this.getActiveDeck();
+    active.audio.loop = this.state.scope === 'track' && loop;
+    this.state = { ...this.state, loop };
+    this.emit();
+  }
+
+  public setShuffle(shuffle: boolean): void {
+    this.state = { ...this.state, shuffle };
     this.emit();
   }
 }

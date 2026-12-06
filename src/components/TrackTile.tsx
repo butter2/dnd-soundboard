@@ -7,6 +7,7 @@ import {
   Play,
   Trash2,
   Volume2,
+  Wind,
 } from 'lucide-react';
 import type { SectionColor, Track } from '../types';
 import { SECTION_THEMES } from '../utils/colors';
@@ -109,9 +110,6 @@ export function TrackTile({
 
       <div className="mt-2.5 flex w-full items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-1.5">
-          <span className="rounded-md bg-slate-200/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
-            {formatLabel}
-          </span>
           {track.duration > 0 && (
             <span className="tabular-nums text-slate-500 dark:text-slate-400">
               {formatTime(track.duration)}
@@ -119,7 +117,7 @@ export function TrackTile({
           )}
           {volumePercent < 100 && (
             <span
-              className="flex items-center gap-0.5 rounded-md bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+              className="flex items-center gap-0.5 rounded-md bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
               title={`Vyrovnání hlasitosti: ${volumePercent} %`}
             >
               <Volume2 className="h-3 w-3 text-amber-600 dark:text-amber-400/80" />
@@ -127,11 +125,16 @@ export function TrackTile({
             </span>
           )}
           {isActive && isFadingOut && (
-            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-              Ztišuji…
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+              <Wind className="h-3 w-3" />
+              <span>Ztišuji…</span>
             </span>
           )}
         </div>
+
+        <span className="shrink-0 rounded-md bg-slate-200/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
+          {formatLabel}
+        </span>
       </div>
     </>
   );

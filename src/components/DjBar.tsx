@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Layers,
   Pause,
   Play,
   Repeat,
@@ -13,7 +14,7 @@ import {
   VolumeX,
   Wind,
 } from 'lucide-react';
-import type { CrossfadeDuration, PlaybackState, SectionPlayMode } from '../types';
+import type { CrossfadeDuration, PlaybackState } from '../types';
 import { SECTION_THEMES } from '../utils/colors';
 import { formatTime } from '../utils/format';
 
@@ -23,7 +24,8 @@ interface DjBarProps {
   onTogglePlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onPlayModeChange: (mode: SectionPlayMode) => void;
+  onToggleLoop: () => void;
+  onToggleShuffle: () => void;
   onToggleCrossfade: () => void;
   onCrossfadeChange: (sec: CrossfadeDuration) => void;
   onVolumeChange: (volume: number) => void;
@@ -36,13 +38,6 @@ const CROSSFADE_OPTIONS: { value: CrossfadeDuration; label: string }[] = [
   { value: 6, label: '6 s' },
 ];
 
-const PLAY_MODE_OPTIONS: { value: SectionPlayMode; label: string; Icon: typeof Repeat1 }[] = [
-  { value: 'loop-track', label: 'Smyčka 1', Icon: Repeat1 },
-  { value: 'playlist', label: 'Playlist', Icon: Repeat },
-  { value: 'shuffle', label: 'Náhodně', Icon: Shuffle },
-  { value: 'once', label: 'Jednou', Icon: ArrowRight },
-];
-
 type OpenPopover = 'none' | 'volume' | 'settings';
 
 export function DjBar({
@@ -51,7 +46,8 @@ export function DjBar({
   onTogglePlayPause,
   onPrev,
   onNext,
-  onPlayModeChange,
+  onToggleLoop,
+  onToggleShuffle,
   onToggleCrossfade,
   onCrossfadeChange,
   onVolumeChange,
@@ -101,18 +97,7 @@ export function DjBar({
   };
 
   const volumePercent = Math.round(playback.volume * 100);
-  const activeModeMeta =
-    PLAY_MODE_OPTIONS.find((m) => m.value === playback.playMode) ?? PLAY_MODE_OPTIONS[0];
-  const groupTagLabel =
-    playback.scope === 'track'
-      ? activeModeMeta.label
-      : playback.groupLoop
-        ? playback.groupShuffle
-          ? 'Smyčka · Náhodně'
-          : 'Smyčka'
-        : playback.groupShuffle
-          ? 'Jednou · Náhodně'
-          : 'Jednou';
+  const modeTagLabel = playback.scope === 'track' ? 'Skladba' : 'Skupina';
 
   return (
     <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-slate-800 dark:bg-[#0d121c]/95 dark:shadow-[0_-8px_32px_rgba(0,0,0,0.6)]">
@@ -151,22 +136,43 @@ export function DjBar({
               <div className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
                 {hasTrack ? playback.trackTitle : 'Ticho — vyber skladbu'}
               </div>
-              <div className="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 <span className="truncate">
-                  {hasTrack
-                    ? playback.isFadingOut
-                      ? `${playback.sectionName} · Ztišuji…`
-                      : playback.sectionName
-                    : 'Připraveno k přehrávání'}
+                  {hasTrack ? playback.sectionName : 'Připraveno k přehrávání'}
                 </span>
                 {hasTrack && (
                   <>
-                    <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
-                      {groupTagLabel}
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800/90 dark:text-slate-300">
+                      {playback.scope === 'track' ? (
+                        playback.loop ? (
+                          <Repeat1 className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+                        )
+                      ) : (
+                        <>
+                          {playback.loop ? (
+                            <Repeat className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                          ) : (
+                            <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+                          )}
+                          {playback.shuffle && (
+                            <Shuffle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                          )}
+                        </>
+                      )}
+                      <span>{modeTagLabel}</span>
                     </span>
                     {playback.scope === 'scene' && (
-                      <span className="hidden shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 sm:inline">
-                        Scéna
+                      <span className="hidden shrink-0 items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 sm:inline-flex">
+                        <Layers className="h-3 w-3" />
+                        <span>Scéna</span>
+                      </span>
+                    )}
+                    {playback.isFadingOut && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                        <Wind className="h-3 w-3" />
+                        <span>Ztišuji…</span>
                       </span>
                     )}
                   </>
@@ -375,31 +381,55 @@ export function DjBar({
                       </div>
                     </div>
 
-                    {/* Quick Play Mode Override */}
+                    {/* Active Playback Loop & Shuffle Controls */}
                     <div className="mt-3.5 border-t border-slate-200 pt-3 dark:border-slate-800">
-                      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        Režim přehrávání
+                      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {playback.scope === 'track' ? 'Přehrávání skladby' : 'Přehrávání skupiny'}
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {PLAY_MODE_OPTIONS.map((opt) => {
-                          const selected = playback.playMode === opt.value;
-                          const Icon = opt.Icon;
-                          return (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            {playback.scope === 'track' ? (
+                              <Repeat1 className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                            ) : (
+                              <Repeat className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                            )}
+                            <span>
+                              {playback.scope === 'track' ? 'Smyčka skladby' : 'Smyčka skupiny'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={onToggleLoop}
+                            className={`rounded-xl px-3 py-1 text-xs font-bold transition ${
+                              playback.loop
+                                ? 'bg-amber-500 text-slate-950'
+                                : 'bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {playback.loop ? 'Zapnuto' : 'Vypnuto'}
+                          </button>
+                        </div>
+
+                        {playback.scope !== 'track' && (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              <Shuffle className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                              <span>Náhodné pořadí</span>
+                            </div>
                             <button
-                              key={opt.value}
                               type="button"
-                              onClick={() => onPlayModeChange(opt.value)}
-                              className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
-                                selected
-                                  ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-500/60 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-400/60'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+                              onClick={onToggleShuffle}
+                              className={`rounded-xl px-3 py-1 text-xs font-bold transition ${
+                                playback.shuffle
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'bg-slate-200 text-slate-600 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                               }`}
                             >
-                              <Icon className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate">{opt.label}</span>
+                              {playback.shuffle ? 'Zapnuto' : 'Vypnuto'}
                             </button>
-                          );
-                        })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
