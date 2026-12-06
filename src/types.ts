@@ -19,10 +19,13 @@ export interface Track {
   audioId: string;
 }
 
+export type SectionPlayMode = 'loop-track' | 'playlist' | 'shuffle' | 'once';
+
 export interface Section {
   id: string;
   name: string;
   color: SectionColor;
+  playMode?: SectionPlayMode; // default 'loop-track'
   collapsed: boolean;
   tracks: Track[];
 }
@@ -57,6 +60,7 @@ export interface DmdjManifestTrack {
 export interface DmdjManifestSection {
   name: string;
   color: SectionColor;
+  playMode?: SectionPlayMode;
   tracks: DmdjManifestTrack[];
 }
 
@@ -81,7 +85,7 @@ export interface PlaybackState {
   isFadingOut: boolean;
   currentTime: number;
   duration: number;
-  loop: boolean;
+  playMode: SectionPlayMode;
   volume: number;
   crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;

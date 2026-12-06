@@ -1,7 +1,27 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, X } from 'lucide-react';
-import type { SectionColor } from '../types';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  X,
+} from 'lucide-react';
+import type { SectionColor, SectionPlayMode } from '../types';
 import { SECTION_COLORS, SECTION_THEMES } from '../utils/colors';
+
+const PLAY_MODE_OPTIONS: {
+  value: SectionPlayMode;
+  label: string;
+  hint: string;
+  Icon: typeof Repeat1;
+}[] = [
+  { value: 'loop-track', label: 'Smyčka skladby', hint: 'Opakuje vybranou', Icon: Repeat1 },
+  { value: 'playlist', label: 'Playlist', hint: 'Hraje sekci postupně', Icon: Repeat },
+  { value: 'shuffle', label: 'Náhodně', hint: 'Náhodný výběr v sekci', Icon: Shuffle },
+  { value: 'once', label: 'Jednou', hint: 'Dohraje a zastaví', Icon: ArrowRight },
+];
 
 interface TextPromptModalProps {
   open: boolean;
@@ -97,8 +117,9 @@ interface SectionModalProps {
   title: string;
   initialName: string;
   initialColor: SectionColor;
+  initialPlayMode: SectionPlayMode;
   confirmLabel?: string;
-  onConfirm: (name: string, color: SectionColor) => void;
+  onConfirm: (name: string, color: SectionColor, playMode: SectionPlayMode) => void;
   onClose: () => void;
 }
 
@@ -107,19 +128,22 @@ export function SectionModal({
   title,
   initialName,
   initialColor,
+  initialPlayMode,
   confirmLabel = 'Uložit',
   onConfirm,
   onClose,
 }: SectionModalProps) {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState<SectionColor>(initialColor);
+  const [playMode, setPlayMode] = useState<SectionPlayMode>(initialPlayMode);
 
   useEffect(() => {
     if (open) {
       setName(initialName);
       setColor(initialColor);
+      setPlayMode(initialPlayMode);
     }
-  }, [open, initialName, initialColor]);
+  }, [open, initialName, initialColor, initialPlayMode]);
 
   if (!open) return null;
 
@@ -127,7 +151,7 @@ export function SectionModal({
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
-    onConfirm(trimmed, color);
+    onConfirm(trimmed, color, playMode);
   };
 
   return (
@@ -182,6 +206,40 @@ export function SectionModal({
                   }`}
                 >
                   {selected && <Check className="h-5 w-5 stroke-[3] text-slate-950" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <span className="mb-2 block text-sm font-medium text-slate-300">Režim přehrávání</span>
+          <div className="grid grid-cols-2 gap-2">
+            {PLAY_MODE_OPTIONS.map((opt) => {
+              const selected = playMode === opt.value;
+              const Icon = opt.Icon;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setPlayMode(opt.value)}
+                  className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                    selected
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-100'
+                      : 'border-slate-700/80 bg-[#0b0e14] text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  <Icon
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      selected ? 'text-amber-400' : 'text-slate-400'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold leading-tight">{opt.label}</div>
+                    <div className="mt-0.5 text-[11px] leading-tight text-slate-400">
+                      {opt.hint}
+                    </div>
+                  </div>
                 </button>
               );
             })}

@@ -1,8 +1,15 @@
 import JSZip from 'jszip';
-import type { DmdjManifest, Profile, Section, Track } from '../types';
+import type { DmdjManifest, Profile, Section, SectionPlayMode, Track } from '../types';
 import { isValidSectionColor } from '../utils/colors';
 import { createId, extractExtension, readAudioDuration, slugifyFileName } from '../utils/format';
 import { getAudioBlob, saveAudioBlob, saveProfile } from './db';
+
+function normalizePlayMode(value: unknown): SectionPlayMode {
+  if (value === 'playlist' || value === 'shuffle' || value === 'once' || value === 'loop-track') {
+    return value;
+  }
+  return 'loop-track';
+}
 
 interface FilePickerHandle {
   name: string;
@@ -85,6 +92,7 @@ export async function exportProfileToDmdj(
     manifestSections.push({
       name: section.name,
       color: section.color,
+      playMode: section.playMode ?? 'loop-track',
       tracks: manifestTracks,
     });
   }
@@ -221,6 +229,7 @@ export async function importProfileFromDmdj(
       id: createId(),
       name: rawSection.name || 'Sekce',
       color: isValidSectionColor(rawSection.color) ? rawSection.color : 'slate',
+      playMode: normalizePlayMode(rawSection.playMode),
       collapsed: false,
       tracks,
     });

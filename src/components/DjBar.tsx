@@ -1,23 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronUp,
+  ArrowRight,
   Pause,
   Play,
   Repeat,
-  RotateCcw,
+  Repeat1,
+  Settings,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Volume2,
   VolumeX,
   Wind,
 } from 'lucide-react';
-import type { CrossfadeDuration, PlaybackState } from '../types';
+import type { CrossfadeDuration, PlaybackState, SectionPlayMode } from '../types';
 import { SECTION_THEMES } from '../utils/colors';
 import { formatTime } from '../utils/format';
 
 interface DjBarProps {
   playback: PlaybackState;
+  canSkip: boolean;
   onTogglePlayPause: () => void;
-  onRestart: () => void;
-  onToggleLoop: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onPlayModeChange: (mode: SectionPlayMode) => void;
   onToggleCrossfade: () => void;
   onCrossfadeChange: (sec: CrossfadeDuration) => void;
   onVolumeChange: (volume: number) => void;
@@ -30,13 +36,22 @@ const CROSSFADE_OPTIONS: { value: CrossfadeDuration; label: string }[] = [
   { value: 6, label: '6 s' },
 ];
 
-type OpenPopover = 'none' | 'duration' | 'volume';
+const PLAY_MODE_OPTIONS: { value: SectionPlayMode; label: string; Icon: typeof Repeat1 }[] = [
+  { value: 'loop-track', label: 'Smyčka 1', Icon: Repeat1 },
+  { value: 'playlist', label: 'Playlist', Icon: Repeat },
+  { value: 'shuffle', label: 'Náhodně', Icon: Shuffle },
+  { value: 'once', label: 'Jednou', Icon: ArrowRight },
+];
+
+type OpenPopover = 'none' | 'volume' | 'settings';
 
 export function DjBar({
   playback,
+  canSkip,
   onTogglePlayPause,
-  onRestart,
-  onToggleLoop,
+  onPrev,
+  onNext,
+  onPlayModeChange,
   onToggleCrossfade,
   onCrossfadeChange,
   onVolumeChange,
@@ -55,7 +70,6 @@ export function DjBar({
     lastNonZeroVolumeRef.current = playback.volume;
   }
 
-  // Close popovers on outside pointer press
   useEffect(() => {
     if (openPopover === 'none') return;
     const onPointerDown = (e: PointerEvent) => {
@@ -87,6 +101,8 @@ export function DjBar({
   };
 
   const volumePercent = Math.round(playback.volume * 100);
+  const activeModeMeta =
+    PLAY_MODE_OPTIONS.find((m) => m.value === playback.playMode) ?? PLAY_MODE_OPTIONS[0];
 
   return (
     <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#0d121c]/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_32px_rgba(0,0,0,0.6)] backdrop-blur-xl">
@@ -112,9 +128,9 @@ export function DjBar({
           </span>
         </div>
 
-        {/* Main Controls Row */}
+        {/* Main 3-Zone Controls Row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Now Playing Info */}
+          {/* Zone 1: Now Playing Info */}
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div
               className={`h-10 w-1.5 shrink-0 rounded-full ${
@@ -125,29 +141,36 @@ export function DjBar({
               <div className="truncate text-sm font-bold text-slate-100 sm:text-base">
                 {hasTrack ? playback.trackTitle : 'Ticho — vyber skladbu'}
               </div>
-              <div className="truncate text-xs text-slate-400">
-                {hasTrack
-                  ? playback.isFadingOut
-                    ? `${playback.sectionName} · Ztišuji…`
-                    : playback.sectionName
-                  : 'Připraveno k přehrávání'}
+              <div className="flex items-center gap-1.5 truncate text-xs text-slate-400">
+                <span className="truncate">
+                  {hasTrack
+                    ? playback.isFadingOut
+                      ? `${playback.sectionName} · Ztišuji…`
+                      : playback.sectionName
+                    : 'Připraveno k přehrávání'}
+                </span>
+                {hasTrack && (
+                  <span className="hidden shrink-0 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 sm:inline">
+                    {activeModeMeta.label}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Transport + Divider + Settings */}
-          <div ref={controlsRef} className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {/* Transport Group: Restart, Play/Pause, Loop */}
+          {/* Zone 2 & 3: Transport + Divider + Volume & Settings Gear */}
+          <div ref={controlsRef} className="flex items-center gap-2 sm:gap-2.5">
+            {/* Transport Group: Smart Prev, Play/Pause, Next */}
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onRestart}
+                onClick={onPrev}
                 disabled={!hasTrack}
                 className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white active:scale-95 disabled:opacity-35"
-                title="Vrátit skladbu na začátek"
-                aria-label="Vrátit skladbu na začátek"
+                title="Na začátek skladby (nebo předchozí při < 3 s)"
+                aria-label="Předchozí / na začátek"
               >
-                <RotateCcw className="h-5 w-5" />
+                <SkipBack className="h-5 w-5" />
               </button>
 
               <button
@@ -175,98 +198,22 @@ export function DjBar({
 
               <button
                 type="button"
-                onClick={onToggleLoop}
-                disabled={!hasTrack}
-                className={`flex h-12 items-center gap-1.5 rounded-2xl border px-3.5 text-sm font-semibold transition active:scale-95 disabled:opacity-35 ${
-                  playback.loop
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                    : 'border-slate-700/80 bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-                title="Automatická smyčka (Loop)"
-                aria-label="Smyčka"
+                onClick={onNext}
+                disabled={!hasTrack || !canSkip}
+                className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-900 text-slate-300 transition hover:bg-slate-800 hover:text-white active:scale-95 disabled:opacity-35"
+                title="Další skladba v sekci"
+                aria-label="Další skladba"
               >
-                <Repeat className="h-4 w-4" />
-                <span className="hidden md:inline">Smyčka</span>
+                <SkipForward className="h-5 w-5" />
               </button>
             </div>
 
             {/* Visual Divider */}
             <div className="mx-0.5 h-8 w-px bg-slate-700/80" aria-hidden="true" />
 
-            {/* Settings Group: Přechod split-button + Volume popup */}
+            {/* Right Group: Volume Popup + Settings Gear Popup */}
             <div className="flex items-center gap-2">
-              {/* Přechod Toggle + Upward Duration Popover */}
-              <div className="relative flex h-12 items-stretch">
-                <button
-                  type="button"
-                  onClick={onToggleCrossfade}
-                  className={`flex items-center gap-1.5 rounded-l-2xl border px-3.5 text-sm font-semibold transition active:scale-[0.98] ${
-                    playback.crossfadeEnabled
-                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                      : 'border-slate-700/80 bg-slate-900 text-slate-400 hover:text-slate-200'
-                  }`}
-                  title={
-                    playback.crossfadeEnabled
-                      ? 'Plynulý přechod a náběh je zapnutý (klepnutím vypneš)'
-                      : 'Plynulý přechod je vypnutý (klepnutím zapneš)'
-                  }
-                >
-                  <Wind className="h-4 w-4" />
-                  <span>Přechod</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOpenPopover((prev) => (prev === 'duration' ? 'none' : 'duration'))
-                  }
-                  className={`flex items-center gap-1 rounded-r-2xl border border-l-0 px-2.5 text-xs font-bold tabular-nums transition ${
-                    playback.crossfadeEnabled
-                      ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                      : 'border-slate-700/80 bg-slate-900/80 text-slate-500 hover:text-slate-300'
-                  }`}
-                  title="Délka přechodu"
-                  aria-label="Zvolit délku přechodu"
-                  aria-expanded={openPopover === 'duration'}
-                >
-                  <span>{playback.crossfadeSec} s</span>
-                  <ChevronUp
-                    className={`h-3.5 w-3.5 transition-transform ${
-                      openPopover === 'duration' ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {openPopover === 'duration' && (
-                  <div className="absolute bottom-full right-0 mb-2.5 flex w-28 flex-col gap-1 rounded-2xl border border-slate-700/90 bg-[#131926] p-1.5 shadow-2xl">
-                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Délka
-                    </div>
-                    {CROSSFADE_OPTIONS.map((opt) => {
-                      const selected = playback.crossfadeSec === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => {
-                            onCrossfadeChange(opt.value);
-                            setOpenPopover('none');
-                          }}
-                          className={`rounded-xl px-3 py-2 text-left text-sm font-semibold transition ${
-                            selected
-                              ? 'bg-amber-500 text-slate-950'
-                              : 'text-slate-200 hover:bg-slate-800'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Compact Volume Button + Vertical Slider Popup */}
+              {/* Volume Button + Vertical Slider Popup */}
               <div className="relative">
                 <button
                   type="button"
@@ -296,7 +243,6 @@ export function DjBar({
                       {volumePercent}%
                     </span>
 
-                    {/* Touch-friendly vertical slider */}
                     <div
                       ref={volumeTrackRef}
                       onPointerDown={handleVolumePointerDown}
@@ -309,14 +255,12 @@ export function DjBar({
                       tabIndex={0}
                       className="relative flex h-36 w-9 touch-none cursor-pointer items-center justify-center"
                     >
-                      {/* Background rail */}
                       <div className="relative h-full w-2.5 overflow-hidden rounded-full bg-slate-800">
                         <div
                           className="absolute inset-x-0 bottom-0 rounded-full bg-amber-400"
                           style={{ height: `${volumePercent}%` }}
                         />
                       </div>
-                      {/* Thumb */}
                       <div
                         className="pointer-events-none absolute left-1/2 h-5 w-5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-[#0b0e14] bg-amber-400 shadow-md"
                         style={{ bottom: `${volumePercent}%` }}
@@ -340,6 +284,107 @@ export function DjBar({
                         <Volume2 className="h-4 w-4 text-amber-400" />
                       )}
                     </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Settings Gear Button + Popover (Přechod + Quick Play Mode) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenPopover((prev) => (prev === 'settings' ? 'none' : 'settings'))
+                  }
+                  className={`relative flex h-12 w-12 items-center justify-center rounded-2xl border transition active:scale-95 ${
+                    openPopover === 'settings'
+                      ? 'border-amber-500/60 bg-slate-800 text-amber-300'
+                      : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                  title="Nastavení přehrávání (Přechod, režim)"
+                  aria-label="Nastavení přehrávání"
+                  aria-expanded={openPopover === 'settings'}
+                >
+                  <Settings className="h-5 w-5" />
+                  {playback.crossfadeEnabled && (
+                    <span
+                      className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-400"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                {openPopover === 'settings' && (
+                  <div className="absolute bottom-full right-0 mb-2.5 w-64 rounded-2xl border border-slate-700/90 bg-[#131926] p-3.5 shadow-2xl">
+                    {/* Crossfade Toggle + Duration */}
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                          <Wind className="h-4 w-4 text-amber-400" />
+                          <span>Přechod</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onToggleCrossfade}
+                          className={`rounded-xl px-3 py-1 text-xs font-bold transition ${
+                            playback.crossfadeEnabled
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {playback.crossfadeEnabled ? 'Zapnuto' : 'Vypnuto'}
+                        </button>
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                        {CROSSFADE_OPTIONS.map((opt) => {
+                          const selected = playback.crossfadeSec === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => onCrossfadeChange(opt.value)}
+                              className={`rounded-xl py-2 text-xs font-semibold transition ${
+                                selected
+                                  ? playback.crossfadeEnabled
+                                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/60'
+                                    : 'bg-slate-700 text-slate-200'
+                                  : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Quick Play Mode Override */}
+                    <div className="mt-3.5 border-t border-slate-800 pt-3">
+                      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Režim přehrávání
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {PLAY_MODE_OPTIONS.map((opt) => {
+                          const selected = playback.playMode === opt.value;
+                          const Icon = opt.Icon;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => onPlayModeChange(opt.value)}
+                              className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                                selected
+                                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/60'
+                                  : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

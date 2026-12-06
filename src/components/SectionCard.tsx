@@ -1,11 +1,16 @@
 import { useRef, useState } from 'react';
 import {
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Music,
   Pencil,
+  Play,
   Plus,
+  Repeat,
+  Repeat1,
+  Shuffle,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -15,6 +20,8 @@ import { TrackTile } from './TrackTile';
 
 interface SectionCardProps {
   section: Section;
+  visibleTracks?: Track[];
+  forceExpanded?: boolean;
   editMode: boolean;
   isFirst: boolean;
   isLast: boolean;
@@ -23,6 +30,7 @@ interface SectionCardProps {
   dropTargetTrackId: string | null;
   isSectionDropTarget: boolean;
   onToggleCollapse: () => void;
+  onPlaySection: () => void;
   onAddFiles: (files: FileList | File[]) => void;
   onEditSection: () => void;
   onMoveSectionUp: () => void;
@@ -30,7 +38,6 @@ interface SectionCardProps {
   onDeleteSection: () => void;
   onPlayTrack: (track: Track) => void;
   onRenameTrack: (track: Track) => void;
-  onToggleTrackLoop: (track: Track) => void;
   onTrackVolumeChange: (track: Track, volume: number) => void;
   onMoveTrack: (trackId: string, direction: -1 | 1) => void;
   onStartDragTrack: (track: Track, e: React.PointerEvent<HTMLButtonElement>) => void;
@@ -39,6 +46,8 @@ interface SectionCardProps {
 
 export function SectionCard({
   section,
+  visibleTracks,
+  forceExpanded = false,
   editMode,
   isFirst,
   isLast,
@@ -47,6 +56,7 @@ export function SectionCard({
   dropTargetTrackId,
   isSectionDropTarget,
   onToggleCollapse,
+  onPlaySection,
   onAddFiles,
   onEditSection,
   onMoveSectionUp,
@@ -54,7 +64,6 @@ export function SectionCard({
   onDeleteSection,
   onPlayTrack,
   onRenameTrack,
-  onToggleTrackLoop,
   onTrackVolumeChange,
   onMoveTrack,
   onStartDragTrack,
@@ -63,6 +72,9 @@ export function SectionCard({
   const theme = SECTION_THEMES[section.color];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const playMode = section.playMode ?? 'loop-track';
+  const tracksToShow = visibleTracks ?? section.tracks;
+  const isCollapsed = forceExpanded ? false : section.collapsed;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -120,7 +132,7 @@ export function SectionCard({
           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
         >
           <span className={`h-6 w-1.5 shrink-0 rounded-full ${theme.accentBar}`} />
-          {section.collapsed ? (
+          {isCollapsed ? (
             <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
           ) : (
             <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
@@ -131,12 +143,68 @@ export function SectionCard({
           <span
             className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${theme.badgeBg} ${theme.badgeText}`}
           >
-            {section.tracks.length}
+            {tracksToShow.length}
           </span>
         </button>
 
+        {!editMode && section.tracks.length > 0 && (
+          <div className="flex items-center gap-1.5">
+            {playMode === 'playlist' && (
+              <button
+                type="button"
+                onClick={onPlaySection}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-125`}
+                title="Přehrát sekci jako playlist"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>Playlist</span>
+              </button>
+            )}
+            {playMode === 'shuffle' && (
+              <button
+                type="button"
+                onClick={onPlaySection}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${theme.badgeBg} ${theme.badgeText} hover:brightness-125`}
+                title="Přehrát sekci náhodně"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>Náhodně</span>
+              </button>
+            )}
+            {playMode === 'once' && (
+              <span
+                className="flex items-center gap-1 rounded-lg bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-slate-400"
+                title="Režim sekce: Přehrát jednou"
+              >
+                <ArrowRight className="h-3 w-3" />
+                <span>Jednou</span>
+              </span>
+            )}
+          </div>
+        )}
+
         {editMode && (
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onEditSection}
+              className="mr-1 hidden items-center gap-1 rounded-lg bg-slate-900/70 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white sm:flex"
+              title="Změnit režim přehrávání sekce"
+            >
+              {playMode === 'loop-track' && <Repeat1 className="h-3 w-3 text-amber-400" />}
+              {playMode === 'playlist' && <Repeat className="h-3 w-3 text-amber-400" />}
+              {playMode === 'shuffle' && <Shuffle className="h-3 w-3 text-amber-400" />}
+              {playMode === 'once' && <ArrowRight className="h-3 w-3 text-slate-400" />}
+              <span>
+                {playMode === 'loop-track'
+                  ? 'Smyčka 1'
+                  : playMode === 'playlist'
+                    ? 'Playlist'
+                    : playMode === 'shuffle'
+                      ? 'Náhodně'
+                      : 'Jednou'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -189,9 +257,9 @@ export function SectionCard({
       </div>
 
       {/* Tracks Grid */}
-      {!section.collapsed && (
+      {!isCollapsed && (
         <div className="p-3.5">
-          {section.tracks.length === 0 ? (
+          {tracksToShow.length === 0 ? (
             editMode ? (
               <button
                 type="button"
@@ -211,7 +279,7 @@ export function SectionCard({
             )
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {section.tracks.map((track, idx) => {
+              {tracksToShow.map((track, idx) => {
                 const isActive = playback.trackId === track.id;
                 const progress =
                   isActive && playback.duration > 0 ? playback.currentTime / playback.duration : 0;
@@ -228,12 +296,11 @@ export function SectionCard({
                     progress={progress}
                     editMode={editMode}
                     isFirst={idx === 0}
-                    isLast={idx === section.tracks.length - 1}
+                    isLast={idx === tracksToShow.length - 1}
                     isBeingDragged={draggingTrackId === track.id}
                     isDropTarget={dropTargetTrackId === track.id && draggingTrackId !== track.id}
                     onPlay={() => onPlayTrack(track)}
                     onRename={() => onRenameTrack(track)}
-                    onToggleLoop={() => onToggleTrackLoop(track)}
                     onVolumeChange={(v) => onTrackVolumeChange(track, v)}
                     onMoveLeft={() => onMoveTrack(track.id, -1)}
                     onMoveRight={() => onMoveTrack(track.id, 1)}

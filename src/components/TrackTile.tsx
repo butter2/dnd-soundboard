@@ -5,7 +5,6 @@ import {
   Pause,
   Pencil,
   Play,
-  Repeat,
   Trash2,
   Volume2,
 } from 'lucide-react';
@@ -28,7 +27,6 @@ interface TrackTileProps {
   isDropTarget: boolean;
   onPlay: () => void;
   onRename: () => void;
-  onToggleLoop: () => void;
   onVolumeChange: (volume: number) => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
@@ -51,7 +49,6 @@ export function TrackTile({
   isDropTarget,
   onPlay,
   onRename,
-  onToggleLoop,
   onVolumeChange,
   onMoveLeft,
   onMoveRight,
@@ -134,15 +131,6 @@ export function TrackTile({
             </span>
           )}
         </div>
-
-        <span
-          className={`flex items-center gap-1 text-[11px] ${
-            track.loop ? 'text-amber-400/90' : 'text-slate-600'
-          }`}
-          title={track.loop ? 'Výchozí smyčka zapnuta' : 'Přehrát jednou'}
-        >
-          <Repeat className="h-3.5 w-3.5" />
-        </span>
       </div>
     </>
   );
@@ -230,19 +218,6 @@ export function TrackTile({
             </div>
 
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onToggleLoop}
-              className={`rounded-lg p-1.5 transition ${
-                track.loop
-                  ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
-                  : 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'
-              }`}
-              title={track.loop ? 'Smyčka zapnuta (klepnutím vypneš)' : 'Smyčka vypnuta (klepnutím zapneš)'}
-              aria-label="Přepnout smyčku"
-            >
-              <Repeat className="h-4 w-4" />
-            </button>
             <button
               type="button"
               onClick={onRename}

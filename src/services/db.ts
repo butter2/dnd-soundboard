@@ -107,6 +107,15 @@ export async function getAudioBlob(audioId: string): Promise<Blob | undefined> {
   return db.get('audioBlobs', audioId);
 }
 
+export async function getProfileAudioBytes(profile: Profile): Promise<number> {
+  const db = await getDb();
+  const audioIds = profile.sections.flatMap((s) => s.tracks.map((t) => t.audioId));
+  if (audioIds.length === 0) return 0;
+  const tx = db.transaction('audioBlobs', 'readonly');
+  const blobs = await Promise.all(audioIds.map((id) => tx.store.get(id)));
+  return blobs.reduce((sum, blob) => sum + (blob?.size ?? 0), 0);
+}
+
 export async function deleteAudioBlob(audioId: string): Promise<void> {
   const db = await getDb();
   await db.delete('audioBlobs', audioId);

@@ -1,4 +1,4 @@
-import type { CrossfadeDuration, PlaybackState, SectionColor } from '../types';
+import type { CrossfadeDuration, PlaybackState, SectionColor, SectionPlayMode } from '../types';
 
 export interface PlayTrackMeta {
   trackId: string;
@@ -8,7 +8,7 @@ export interface PlayTrackMeta {
   sectionName: string;
   sectionColor: SectionColor;
   trackTitle: string;
-  loop: boolean;
+  playMode: SectionPlayMode;
   trackVolume: number;
   duration: number;
 }
@@ -34,6 +34,9 @@ class DualDeckAudioEngine {
   private activeIdx: 0 | 1 = 0;
   private listeners = new Set<Listener>();
   private progressTimer: number | null = null;
+  private onTrackEndedCallback: ((state: PlaybackState) => void) | null = null;
+  private onPrevCallback: (() => void) | null = null;
+  private onNextCallback: (() => void) | null = null;
 
   private state: PlaybackState = {
     trackId: null,
@@ -46,7 +49,7 @@ class DualDeckAudioEngine {
     isFadingOut: false,
     currentTime: 0,
     duration: 0,
-    loop: true,
+    playMode: 'loop-track',
     volume: 0.85,
     crossfadeEnabled: true,
     crossfadeSec: 2,
@@ -74,6 +77,11 @@ class DualDeckAudioEngine {
 
     audio.addEventListener('ended', () => {
       if (this.getActiveDeck() === deck && !audio.loop) {
+        const snapshot = { ...this.state };
+        if (snapshot.playMode === 'playlist' || snapshot.playMode === 'shuffle') {
+          this.onTrackEndedCallback?.(snapshot);
+          return;
+        }
         this.state = {
           ...this.state,
           isPlaying: false,
@@ -232,6 +240,12 @@ class DualDeckAudioEngine {
       navigator.mediaSession.setActionHandler('stop', () => {
         this.pause(false);
       });
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        this.onPrevCallback?.();
+      });
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        this.onNextCallback?.();
+      });
     } catch {
       // Some browsers don't support all Media Session actions
     }
@@ -275,6 +289,16 @@ class DualDeckAudioEngine {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  public setNavigationCallbacks(callbacks: {
+    onTrackEnded?: (state: PlaybackState) => void;
+    onPrev?: () => void;
+    onNext?: () => void;
+  }): void {
+    this.onTrackEndedCallback = callbacks.onTrackEnded ?? null;
+    this.onPrevCallback = callbacks.onPrev ?? null;
+    this.onNextCallback = callbacks.onNext ?? null;
   }
 
   public setInitialSettings(
@@ -344,7 +368,7 @@ class DualDeckAudioEngine {
     incoming.trackId = meta.trackId;
     incoming.trackVolume = clamp(meta.trackVolume, 0.1, 1);
     incoming.audio.src = url;
-    incoming.audio.loop = meta.loop;
+    incoming.audio.loop = meta.playMode === 'loop-track';
     incoming.audio.currentTime = 0;
 
     const outgoingWasPlaying = !outgoing.audio.paused && outgoing.trackId !== null;
@@ -364,7 +388,7 @@ class DualDeckAudioEngine {
       isFadingOut: false,
       currentTime: 0,
       duration: meta.duration,
-      loop: meta.loop,
+      playMode: meta.playMode,
     };
 
     this.updateMediaSessionMetadata(meta);
@@ -574,10 +598,10 @@ class DualDeckAudioEngine {
     this.emit();
   }
 
-  public setLoop(loop: boolean): void {
+  public setPlayMode(playMode: SectionPlayMode): void {
     const active = this.getActiveDeck();
-    active.audio.loop = loop;
-    this.state = { ...this.state, loop };
+    active.audio.loop = playMode === 'loop-track';
+    this.state = { ...this.state, playMode };
     this.emit();
   }
 }

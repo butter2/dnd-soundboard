@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderPlus, GripVertical, Music2, Plus, Sparkles, Upload } from 'lucide-react';
+import {
+  FolderPlus,
+  GripVertical,
+  HardDrive,
+  Music2,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import { DjBar } from './components/DjBar';
 import {
   ConfirmModal,
@@ -17,6 +27,7 @@ import {
   deleteAudioBlobs,
   deleteProfileAndAudio,
   getAudioBlob,
+  getProfileAudioBytes,
   loadAllProfiles,
   loadSettings,
   saveAudioBlob,
@@ -30,6 +41,7 @@ import type {
   Profile,
   Section,
   SectionColor,
+  SectionPlayMode,
   Track,
 } from './types';
 import {
@@ -72,8 +84,13 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [playback, setPlayback] = useState<PlaybackState>(() => audioEngine.getState());
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [profileBytes, setProfileBytes] = useState<number>(0);
   const dragStateRef = useRef<DragState | null>(null);
+  const profilesRef = useRef<Profile[]>([]);
   const welcomeImportRef = useRef<HTMLInputElement>(null);
+
+  profilesRef.current = profiles;
 
   const wakeLock = useWakeLock();
 
@@ -132,6 +149,141 @@ export default function App() {
     () => profiles.find((p) => p.id === activeProfileId) ?? null,
     [profiles, activeProfileId],
   );
+
+  // Calculate total stored audio bytes for the active profile
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeProfile) {
+      setProfileBytes(0);
+      return;
+    }
+    void getProfileAudioBytes(activeProfile).then((bytes) => {
+      if (!cancelled) setProfileBytes(bytes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProfile]);
+
+  const totalTracksInProfile = useMemo(
+    () => activeProfile?.sections.reduce((sum, s) => sum + s.tracks.length, 0) ?? 0,
+    [activeProfile],
+  );
+
+  // Helper to play a specific track from any profile/section (used by click, playlist, shuffle, next/prev)
+  const playTrackFromSection = useCallback(
+    async (
+      profile: Profile,
+      section: Section,
+      track: Track,
+      options?: { instant?: boolean; playModeOverride?: SectionPlayMode },
+    ) => {
+      try {
+        const blob = await getAudioBlob(track.audioId);
+        if (!blob) {
+          pushToast('error', `Audio soubor pro „${track.title}“ nebyl nalezen.`);
+          return;
+        }
+        await audioEngine.playTrack(
+          {
+            trackId: track.id,
+            profileId: profile.id,
+            profileName: profile.name,
+            sectionId: section.id,
+            sectionName: section.name,
+            sectionColor: section.color,
+            trackTitle: track.title,
+            playMode: options?.playModeOverride ?? section.playMode ?? 'loop-track',
+            trackVolume: track.volume ?? 1,
+            duration: track.duration,
+          },
+          blob,
+          { instant: options?.instant ?? false },
+        );
+      } catch (err) {
+        console.error('Playback error:', err);
+        pushToast('error', 'Nepodařilo se spustit přehrávání skladby.');
+      }
+    },
+    [pushToast],
+  );
+
+  const pickNextTrack = (
+    section: Section,
+    currentTrackId: string | null,
+    mode: SectionPlayMode,
+  ): Track | null => {
+    const { tracks } = section;
+    if (tracks.length === 0) return null;
+    if (tracks.length === 1) return tracks[0];
+
+    if (mode === 'shuffle') {
+      const candidates = tracks.filter((t) => t.id !== currentTrackId);
+      return candidates[Math.floor(Math.random() * candidates.length)] ?? tracks[0];
+    }
+
+    const idx = tracks.findIndex((t) => t.id === currentTrackId);
+    return tracks[(idx + 1) % tracks.length];
+  };
+
+  const handleNextTrack = useCallback(() => {
+    const state = audioEngine.getState();
+    if (!state.profileId || !state.sectionId) return;
+    const profile = profilesRef.current.find((p) => p.id === state.profileId);
+    const section = profile?.sections.find((s) => s.id === state.sectionId);
+    if (!profile || !section || section.tracks.length === 0) return;
+
+    const next = pickNextTrack(section, state.trackId, state.playMode);
+    if (next) {
+      void playTrackFromSection(profile, section, next, { playModeOverride: state.playMode });
+    }
+  }, [playTrackFromSection]);
+
+  const handleSmartPrevTrack = useCallback(() => {
+    const state = audioEngine.getState();
+    if (!state.trackId) return;
+    const profile = profilesRef.current.find((p) => p.id === state.profileId);
+    const section = profile?.sections.find((s) => s.id === state.sectionId);
+
+    // Smart Prev: > 3s or single-track section restarts to 0:00; otherwise previous track
+    if (state.currentTime > 3 || !profile || !section || section.tracks.length <= 1) {
+      audioEngine.restart();
+      return;
+    }
+
+    const idx = section.tracks.findIndex((t) => t.id === state.trackId);
+    const prevIdx = idx <= 0 ? section.tracks.length - 1 : idx - 1;
+    const prevTrack = section.tracks[prevIdx];
+    if (prevTrack) {
+      void playTrackFromSection(profile, section, prevTrack, { playModeOverride: state.playMode });
+    }
+  }, [playTrackFromSection]);
+
+  // Wire auto-advance & OS Media Session prev/next callbacks
+  useEffect(() => {
+    audioEngine.setNavigationCallbacks({
+      onTrackEnded: (endedState) => {
+        const profile = profilesRef.current.find((p) => p.id === endedState.profileId);
+        const section = profile?.sections.find((s) => s.id === endedState.sectionId);
+        if (!profile || !section || section.tracks.length === 0) return;
+        const next = pickNextTrack(section, endedState.trackId, endedState.playMode);
+        if (next) {
+          void playTrackFromSection(profile, section, next, {
+            playModeOverride: endedState.playMode,
+          });
+        }
+      },
+      onPrev: handleSmartPrevTrack,
+      onNext: handleNextTrack,
+    });
+  }, [handleNextTrack, handleSmartPrevTrack, playTrackFromSection]);
+
+  const playingSectionTrackCount = useMemo(() => {
+    if (!playback.profileId || !playback.sectionId) return 0;
+    const profile = profiles.find((p) => p.id === playback.profileId);
+    const section = profile?.sections.find((s) => s.id === playback.sectionId);
+    return section?.tracks.length ?? 0;
+  }, [profiles, playback.profileId, playback.sectionId]);
 
   // Persist active profile & audio settings
   const persistSettings = useCallback(
@@ -341,6 +493,7 @@ export default function App() {
   // Profile handlers
   const handleSelectProfile = (id: string) => {
     setActiveProfileId(id);
+    setSearchQuery('');
     persistSettings(id, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
   };
 
@@ -352,7 +505,14 @@ export default function App() {
       createdAt: now,
       updatedAt: now,
       sections: [
-        { id: createId(), name: 'Atmosféra', color: 'emerald', collapsed: false, tracks: [] },
+        {
+          id: createId(),
+          name: 'Atmosféra',
+          color: 'emerald',
+          playMode: 'loop-track',
+          collapsed: false,
+          tracks: [],
+        },
       ],
     };
     await saveProfile(newProfile);
@@ -391,11 +551,12 @@ export default function App() {
   };
 
   // Section handlers
-  const handleCreateSection = (name: string, color: SectionColor) => {
+  const handleCreateSection = (name: string, color: SectionColor, playMode: SectionPlayMode) => {
     const newSection: Section = {
       id: createId(),
       name,
       color,
+      playMode,
       collapsed: false,
       tracks: [],
     };
@@ -406,11 +567,21 @@ export default function App() {
     setModal({ type: 'none' });
   };
 
-  const handleEditSection = (section: Section, name: string, color: SectionColor) => {
+  const handleEditSection = (
+    section: Section,
+    name: string,
+    color: SectionColor,
+    playMode: SectionPlayMode,
+  ) => {
     updateActiveProfile((p) => ({
       ...p,
-      sections: p.sections.map((s) => (s.id === section.id ? { ...s, name, color } : s)),
+      sections: p.sections.map((s) =>
+        s.id === section.id ? { ...s, name, color, playMode } : s,
+      ),
     }));
+    if (playback.sectionId === section.id) {
+      audioEngine.setPlayMode(playMode);
+    }
     setModal({ type: 'none' });
   };
 
@@ -520,31 +691,18 @@ export default function App() {
 
   const handlePlayTrack = async (section: Section, track: Track) => {
     if (!activeProfile) return;
-    try {
-      const blob = await getAudioBlob(track.audioId);
-      if (!blob) {
-        pushToast('error', `Audio soubor pro „${track.title}“ nebyl nalezen.`);
-        return;
-      }
-      await audioEngine.playTrack(
-        {
-          trackId: track.id,
-          profileId: activeProfile.id,
-          profileName: activeProfile.name,
-          sectionId: section.id,
-          sectionName: section.name,
-          sectionColor: section.color,
-          trackTitle: track.title,
-          loop: track.loop,
-          trackVolume: track.volume ?? 1,
-          duration: track.duration,
-        },
-        blob,
-        { instant: editMode },
-      );
-    } catch (err) {
-      console.error('Playback error:', err);
-      pushToast('error', 'Nepodařilo se spustit přehrávání skladby.');
+    await playTrackFromSection(activeProfile, section, track, { instant: editMode });
+  };
+
+  const handlePlaySection = async (section: Section) => {
+    if (!activeProfile || section.tracks.length === 0) return;
+    const mode = section.playMode ?? 'playlist';
+    const track =
+      mode === 'shuffle'
+        ? pickNextTrack(section, playback.trackId, 'shuffle')
+        : section.tracks[0];
+    if (track) {
+      await playTrackFromSection(activeProfile, section, track, { playModeOverride: mode });
     }
   };
 
@@ -561,24 +719,6 @@ export default function App() {
       ),
     }));
     setModal({ type: 'none' });
-  };
-
-  const handleToggleTrackLoop = (sectionId: string, track: Track) => {
-    const nextLoop = !track.loop;
-    updateActiveProfile((p) => ({
-      ...p,
-      sections: p.sections.map((s) =>
-        s.id === sectionId
-          ? {
-              ...s,
-              tracks: s.tracks.map((t) => (t.id === track.id ? { ...t, loop: nextLoop } : t)),
-            }
-          : s,
-      ),
-    }));
-    if (playback.trackId === track.id) {
-      audioEngine.setLoop(nextLoop);
-    }
   };
 
   const handleTrackVolumeChange = (sectionId: string, track: Track, volume: number) => {
@@ -683,6 +823,35 @@ export default function App() {
     }
   };
 
+  const normalizedQuery = searchQuery
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const filteredSections = useMemo(() => {
+    if (!activeProfile) return [];
+    if (!normalizedQuery) {
+      return activeProfile.sections.map((section) => ({ section, tracks: section.tracks }));
+    }
+
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+    return activeProfile.sections
+      .map((section) => {
+        if (normalize(section.name).includes(normalizedQuery)) {
+          return { section, tracks: section.tracks };
+        }
+        const matched = section.tracks.filter((t) => normalize(t.title).includes(normalizedQuery));
+        return { section, tracks: matched };
+      })
+      .filter((entry) => entry.tracks.length > 0);
+  }, [activeProfile, normalizedQuery]);
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#0b0e14] text-slate-400">
@@ -771,11 +940,22 @@ export default function App() {
           <>
             {editMode && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
                   <span>
-                    <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí. Před
-                    hrou přepni zpět na <strong>Režim hry</strong>.
+                    <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí.
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-[#0b0e14]/70 px-2.5 py-0.5 font-mono text-xs text-amber-200">
+                    <HardDrive className="h-3.5 w-3.5 text-amber-400" />
+                    <span>
+                      {totalTracksInProfile}{' '}
+                      {totalTracksInProfile === 1
+                        ? 'skladba'
+                        : totalTracksInProfile >= 2 && totalTracksInProfile <= 4
+                          ? 'skladby'
+                          : 'skladeb'}{' '}
+                      · {formatBytes(profileBytes)}
+                    </span>
                   </span>
                 </div>
                 <button
@@ -786,6 +966,30 @@ export default function App() {
                   <FolderPlus className="h-4 w-4" />
                   <span>Nová sekce</span>
                 </button>
+              </div>
+            )}
+
+            {/* Quick Search Bar (available in both Play Mode and Edit Mode) */}
+            {activeProfile && activeProfile.sections.length > 0 && (
+              <div className="relative mb-4">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Hledat skladbu nebo sekci…"
+                  className="w-full rounded-2xl border border-slate-800/90 bg-[#0f141e] py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-amber-500/70"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                    aria-label="Vymazat hledání"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -811,15 +1015,32 @@ export default function App() {
                   <span>Vytvořit první sekci</span>
                 </button>
               </div>
+            ) : normalizedQuery && filteredSections.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-12 text-center">
+                <Search className="h-8 w-8 text-slate-500" />
+                <p className="mt-3 text-sm text-slate-400">
+                  Pro „<strong className="text-slate-200">{searchQuery}</strong>“ nebyla nalezena
+                  žádná skladba.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="mt-3 rounded-xl border border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800"
+                >
+                  Zrušit filtr
+                </button>
+              </div>
             ) : (
               <div className="flex flex-col gap-4">
-                {activeProfile?.sections.map((section, idx) => (
+                {filteredSections.map(({ section, tracks }, idx) => (
                   <SectionCard
                     key={section.id}
                     section={section}
+                    visibleTracks={tracks}
+                    forceExpanded={Boolean(normalizedQuery)}
                     editMode={editMode}
                     isFirst={idx === 0}
-                    isLast={idx === activeProfile.sections.length - 1}
+                    isLast={idx === filteredSections.length - 1}
                     playback={playback}
                     draggingTrackId={dragState?.trackId ?? null}
                     dropTargetTrackId={dragState?.overTrackId ?? null}
@@ -829,6 +1050,7 @@ export default function App() {
                       !dragState.overTrackId
                     }
                     onToggleCollapse={() => handleToggleCollapse(section.id)}
+                    onPlaySection={() => void handlePlaySection(section)}
                     onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
                     onEditSection={() => setModal({ type: 'editSection', section })}
                     onMoveSectionUp={() => handleMoveSection(section.id, -1)}
@@ -836,7 +1058,6 @@ export default function App() {
                     onDeleteSection={() => setModal({ type: 'deleteSection', section })}
                     onPlayTrack={(track) => void handlePlayTrack(section, track)}
                     onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
-                    onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
                     onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
                     onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
                     onStartDragTrack={(track, e) => handleStartDragTrack(section.id, track, e)}
@@ -852,9 +1073,11 @@ export default function App() {
       {!editMode && profiles.length > 0 && (
         <DjBar
           playback={playback}
+          canSkip={playingSectionTrackCount > 1}
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
-          onRestart={() => audioEngine.restart()}
-          onToggleLoop={() => audioEngine.setLoop(!playback.loop)}
+          onPrev={handleSmartPrevTrack}
+          onNext={handleNextTrack}
+          onPlayModeChange={(mode) => audioEngine.setPlayMode(mode)}
           onToggleCrossfade={handleToggleCrossfade}
           onCrossfadeChange={handleCrossfadeChange}
           onVolumeChange={handleVolumeChange}
@@ -918,6 +1141,7 @@ export default function App() {
         title="Nová sekce"
         initialName=""
         initialColor="emerald"
+        initialPlayMode="loop-track"
         confirmLabel="Vytvořit"
         onConfirm={handleCreateSection}
         onClose={() => setModal({ type: 'none' })}
@@ -928,9 +1152,12 @@ export default function App() {
         title="Upravit sekci"
         initialName={modal.type === 'editSection' ? modal.section.name : ''}
         initialColor={modal.type === 'editSection' ? modal.section.color : 'slate'}
+        initialPlayMode={
+          modal.type === 'editSection' ? (modal.section.playMode ?? 'loop-track') : 'loop-track'
+        }
         confirmLabel="Uložit"
-        onConfirm={(name, color) => {
-          if (modal.type === 'editSection') handleEditSection(modal.section, name, color);
+        onConfirm={(name, color, playMode) => {
+          if (modal.type === 'editSection') handleEditSection(modal.section, name, color, playMode);
         }}
         onClose={() => setModal({ type: 'none' })}
       />
