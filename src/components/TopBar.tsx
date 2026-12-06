@@ -126,94 +126,93 @@ export function TopBar({
               </button>
             )}
 
-            {/* Play / Edit Mode Toggle */}
-            <button
-              type="button"
-              onClick={onToggleEditMode}
-              className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
-                editMode
-                  ? 'border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)] hover:bg-amber-400'
-                  : 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950/80'
-              }`}
-            >
-              {editMode ? (
-                <>
-                  <Wrench className="h-4 w-4" />
-                  <span>Režim úprav</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-4 w-4" />
-                  <span>Režim hry</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Second Row: Profile / Oneshot Tabs */}
-        <div className="flex items-center gap-2">
-          <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
-            {profiles.map((profile) => {
-              const active = profile.id === activeProfileId;
-              return (
-                <button
-                  key={profile.id}
-                  type="button"
-                  onClick={() => onSelectProfile(profile.id)}
-                  className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-                    active
-                      ? 'bg-slate-100 text-slate-950 shadow-sm'
-                      : 'bg-slate-900/90 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                  }`}
-                >
-                  {profile.name}
-                </button>
-              );
-            })}
-
-            {editMode && (
+            {/* Play / Edit Mode Toggle (hidden when there are no profiles) */}
+            {profiles.length > 0 && (
               <button
                 type="button"
-                onClick={onCreateProfile}
-                className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-400 transition hover:border-amber-500/60 hover:text-amber-300"
-                title="Nový profil / oneshot"
+                onClick={onToggleEditMode}
+                className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                  editMode
+                    ? 'border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)] hover:bg-amber-400'
+                    : 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950/80'
+                }`}
               >
-                <Plus className="h-4 w-4" />
-                <span>Nový profil</span>
+                {editMode ? (
+                  <>
+                    <Wrench className="h-4 w-4" />
+                    <span>Režim úprav</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>Režim hry</span>
+                  </>
+                )}
               </button>
             )}
           </div>
-
-          {/* Active profile edit actions */}
-          {editMode && activeProfileId && (
-            <div className="flex shrink-0 items-center gap-1 border-l border-slate-800 pl-2">
-              <button
-                type="button"
-                onClick={onRenameActiveProfile}
-                className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-                title="Přejmenovat aktivní profil"
-                aria-label="Přejmenovat aktivní profil"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onDeleteActiveProfile}
-                disabled={profiles.length <= 1}
-                className="rounded-lg p-2 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400 disabled:opacity-25"
-                title={
-                  profiles.length <= 1
-                    ? 'Poslední profil nelze smazat'
-                    : 'Smazat aktivní profil'
-                }
-                aria-label="Smazat aktivní profil"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          )}
         </div>
+
+        {/* Second Row: Profile / Oneshot Tabs (hidden when there are no profiles) */}
+        {profiles.length > 0 && (
+          <div className="flex items-center gap-2">
+            <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+              {profiles.map((profile) => {
+                const active = profile.id === activeProfileId;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    onClick={() => onSelectProfile(profile.id)}
+                    className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                      active
+                        ? 'bg-slate-100 text-slate-950 shadow-sm'
+                        : 'bg-slate-900/90 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                  >
+                    {profile.name}
+                  </button>
+                );
+              })}
+
+              {editMode && (
+                <button
+                  type="button"
+                  onClick={onCreateProfile}
+                  className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-400 transition hover:border-amber-500/60 hover:text-amber-300"
+                  title="Nový profil / oneshot"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Nový profil</span>
+                </button>
+              )}
+            </div>
+
+            {/* Active profile edit actions */}
+            {editMode && activeProfileId && (
+              <div className="flex shrink-0 items-center gap-1 border-l border-slate-800 pl-2">
+                <button
+                  type="button"
+                  onClick={onRenameActiveProfile}
+                  className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                  title="Přejmenovat aktivní profil"
+                  aria-label="Přejmenovat aktivní profil"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeleteActiveProfile}
+                  className="rounded-lg p-2 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400"
+                  title="Smazat aktivní profil"
+                  aria-label="Smazat aktivní profil"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

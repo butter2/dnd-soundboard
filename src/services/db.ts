@@ -78,11 +78,6 @@ export function createStarterProfile(): Profile {
 export async function loadAllProfiles(): Promise<Profile[]> {
   const db = await getDb();
   const profiles = await db.getAll('profiles');
-  if (profiles.length === 0) {
-    const starter = createStarterProfile();
-    await db.put('profiles', starter);
-    return [starter];
-  }
   return profiles.sort((a, b) => a.createdAt - b.createdAt);
 }
 

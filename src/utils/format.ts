@@ -91,3 +91,33 @@ export function readAudioDuration(blob: Blob): Promise<number> {
     audio.src = url;
   });
 }
+
+export function inspectMp4File(blob: Blob): Promise<{ duration: number; hasVideo: boolean }> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+
+    const cleanup = (duration: number, hasVideo: boolean) => {
+      video.removeEventListener('loadedmetadata', onLoaded);
+      video.removeEventListener('error', onError);
+      video.src = '';
+      URL.revokeObjectURL(url);
+      resolve({
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+        hasVideo,
+      });
+    };
+
+    const onLoaded = () => {
+      const hasVideo = video.videoWidth > 0 && video.videoHeight > 0;
+      cleanup(video.duration, hasVideo);
+    };
+    const onError = () => cleanup(0, false);
+
+    video.addEventListener('loadedmetadata', onLoaded);
+    video.addEventListener('error', onError);
+    video.src = url;
+  });
+}

@@ -106,7 +106,7 @@ export function SectionCard({
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.ogg,.m4a,.wav,.flac,.webm,.aac"
+        accept="audio/*,.mp3,.ogg,.m4a,.mp4,.wav,.flac,.webm,.aac,video/mp4"
         multiple
         onChange={handleFileChange}
         className="hidden"
@@ -200,7 +200,7 @@ export function SectionCard({
               >
                 <Upload className="h-6 w-6 text-amber-400/80" />
                 <span className="text-sm font-medium">
-                  Přetáhni sem audio soubory (MP3, OGG, M4A, WAV) nebo klepni pro výběr
+                  Přetáhni sem audio soubory (MP3, OGG, M4A, MP4, WAV) nebo klepni pro výběr
                 </span>
               </button>
             ) : (

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderPlus, GripVertical, Music2, Plus, Sparkles } from 'lucide-react';
+import { FolderPlus, GripVertical, Music2, Plus, Sparkles, Upload } from 'lucide-react';
 import { DjBar } from './components/DjBar';
-import { ConfirmModal, SectionModal, TextPromptModal } from './components/Modals';
+import {
+  ConfirmModal,
+  SectionModal,
+  TextPromptModal,
+  VideoWarningModal,
+} from './components/Modals';
 import { SectionCard } from './components/SectionCard';
 import { ToastContainer, type ToastMessage } from './components/Toast';
 import { TopBar } from './components/TopBar';
@@ -27,7 +32,13 @@ import type {
   SectionColor,
   Track,
 } from './types';
-import { createId, formatBytes, readAudioDuration, titleFromFileName } from './utils/format';
+import {
+  createId,
+  formatBytes,
+  inspectMp4File,
+  readAudioDuration,
+  titleFromFileName,
+} from './utils/format';
 
 type ModalState =
   | { type: 'none' }
@@ -38,7 +49,8 @@ type ModalState =
   | { type: 'editSection'; section: Section }
   | { type: 'deleteSection'; section: Section }
   | { type: 'renameTrack'; sectionId: string; track: Track }
-  | { type: 'deleteTrack'; sectionId: string; track: Track };
+  | { type: 'deleteTrack'; sectionId: string; track: Track }
+  | { type: 'videoWarning'; files: { name: string; sizeLabel: string }[] };
 
 type DragState = {
   trackId: string;
@@ -61,6 +73,7 @@ export default function App() {
   const [playback, setPlayback] = useState<PlaybackState>(() => audioEngine.getState());
   const [dragState, setDragState] = useState<DragState | null>(null);
   const dragStateRef = useRef<DragState | null>(null);
+  const welcomeImportRef = useRef<HTMLInputElement>(null);
 
   const wakeLock = useWakeLock();
 
@@ -339,7 +352,6 @@ export default function App() {
       createdAt: now,
       updatedAt: now,
       sections: [
-        { id: createId(), name: 'Boj', color: 'crimson', collapsed: false, tracks: [] },
         { id: createId(), name: 'Atmosféra', color: 'emerald', collapsed: false, tracks: [] },
       ],
     };
@@ -360,7 +372,6 @@ export default function App() {
   };
 
   const handleDeleteProfile = async (profile: Profile) => {
-    if (profiles.length <= 1) return;
     for (const section of profile.sections) {
       for (const track of section.tracks) {
         audioEngine.stopIfTrackMatches(track.id);
@@ -371,6 +382,9 @@ export default function App() {
     setProfiles(remaining);
     const nextId = remaining[0]?.id ?? null;
     setActiveProfileId(nextId);
+    if (remaining.length === 0) {
+      setEditMode(false);
+    }
     persistSettings(nextId, playback.volume, playback.crossfadeEnabled, playback.crossfadeSec);
     setModal({ type: 'none' });
     pushToast('info', `Profil „${profile.name}“ byl smazán.`);
@@ -437,26 +451,41 @@ export default function App() {
     const files = Array.from(fileList).filter(
       (f) =>
         f.type.startsWith('audio/') ||
-        /\.(mp3|ogg|m4a|wav|flac|webm|aac|opus)$/i.test(f.name),
+        f.type === 'video/mp4' ||
+        /\.(mp3|ogg|m4a|mp4|wav|flac|webm|aac|opus)$/i.test(f.name),
     );
 
     if (files.length === 0) {
-      pushToast('error', 'Vyber prosím audio soubory (MP3, OGG, M4A, WAV…).');
+      pushToast('error', 'Vyber prosím audio soubory (MP3, OGG, M4A, MP4, WAV…).');
       return;
     }
 
     setBusyLabel(`Přidávám skladby (${files.length})…`);
     try {
       const newTracks: Track[] = [];
+      const filesWithVideo: { name: string; sizeLabel: string }[] = [];
+
       for (const file of files) {
+        const isMp4 = file.type === 'video/mp4' || /\.mp4$/i.test(file.name);
+        let duration = 0;
+
+        if (isMp4) {
+          const info = await inspectMp4File(file);
+          duration = info.duration;
+          if (info.hasVideo) {
+            filesWithVideo.push({ name: file.name, sizeLabel: formatBytes(file.size) });
+          }
+        } else {
+          duration = await readAudioDuration(file);
+        }
+
         const audioId = createId();
         await saveAudioBlob(audioId, file);
-        const duration = await readAudioDuration(file);
         newTracks.push({
           id: createId(),
           title: titleFromFileName(file.name),
           fileName: file.name,
-          mimeType: file.type || 'audio/mpeg',
+          mimeType: file.type || (isMp4 ? 'audio/mp4' : 'audio/mpeg'),
           duration,
           loop: true,
           volume: 1,
@@ -477,6 +506,10 @@ export default function App() {
           ? `Přidána skladba „${newTracks[0].title}“.`
           : `Přidáno ${newTracks.length} skladeb.`,
       );
+
+      if (filesWithVideo.length > 0) {
+        setModal({ type: 'videoWarning', files: filesWithVideo });
+      }
     } catch (err) {
       console.error('Failed to add audio files:', err);
       pushToast('error', 'Nepodařilo se uložit některé audio soubory.');
@@ -687,88 +720,136 @@ export default function App() {
       {/* Main Content Area (extra bottom padding only when DJ Bar is visible in Play Mode) */}
       <main
         className={`mx-auto max-w-7xl px-3.5 pt-4 sm:px-5 ${
-          editMode ? 'pb-12' : 'pb-48 lg:pb-36'
+          editMode || profiles.length === 0 ? 'pb-12' : 'pb-48 lg:pb-36'
         }`}
       >
-        {editMode && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
-              <span>
-                <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí. Před
-                hrou přepni zpět na <strong>Režim hry</strong>.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setModal({ type: 'createSection' })}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
-            >
-              <FolderPlus className="h-4 w-4" />
-              <span>Nová sekce</span>
-            </button>
-          </div>
-        )}
-
-        {activeProfile && activeProfile.sections.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-16 text-center">
-            <FolderPlus className="h-10 w-10 text-slate-500" />
-            <h2 className="mt-3 text-lg font-semibold text-slate-200">
-              Profil „{activeProfile.name}“ zatím nemá žádné sekce
-            </h2>
-            <p className="mt-1 max-w-md text-sm text-slate-400">
-              Vytvoř si sekce jako Boj, Hospoda nebo Kouzelný hvozd a nahraj do nich svoje MP3
-              skladby.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setEditMode(true);
-                setModal({ type: 'createSection' });
+        {profiles.length === 0 ? (
+          <div className="mx-auto mt-10 flex max-w-lg flex-col items-center rounded-3xl border border-slate-800/90 bg-[#0f141e] px-6 py-12 text-center shadow-2xl sm:mt-16 sm:px-10 sm:py-14">
+            <input
+              ref={welcomeImportRef}
+              type="file"
+              accept=".dmdj,application/octet-stream"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  void handleImportPackage(file);
+                  e.target.value = '';
+                }
               }}
-              className="mt-5 flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Vytvořit první sekci</span>
-            </button>
+              className="hidden"
+            />
+            <img src="./icon.svg" alt="" className="h-20 w-20 rounded-2xl shadow-lg" />
+            <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-100">
+              Vítej v DM Soundboardu
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-400">
+              Zatím tu nemáš žádný profil. Vytvoř si nový pro svůj oneshot nebo kampaň, případně
+              rovnou naimportuj hotový balíček <span className="font-mono text-slate-300">.dmdj</span>.
+            </p>
+            <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                onClick={() => setModal({ type: 'createProfile' })}
+                disabled={busyLabel !== null}
+                className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40"
+              >
+                <Plus className="h-5 w-5" />
+                <span>Vytvořit profil</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => welcomeImportRef.current?.click()}
+                disabled={busyLabel !== null}
+                className="flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-6 py-3.5 text-sm font-semibold text-slate-100 transition hover:border-slate-600 hover:bg-slate-800 active:scale-[0.98] disabled:opacity-40"
+              >
+                <Upload className="h-5 w-5 text-sky-400" />
+                <span>Importovat .dmdj</span>
+              </button>
+            </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-4">
-            {activeProfile?.sections.map((section, idx) => (
-              <SectionCard
-                key={section.id}
-                section={section}
-                editMode={editMode}
-                isFirst={idx === 0}
-                isLast={idx === activeProfile.sections.length - 1}
-                playback={playback}
-                draggingTrackId={dragState?.trackId ?? null}
-                dropTargetTrackId={dragState?.overTrackId ?? null}
-                isSectionDropTarget={
-                  dragState !== null &&
-                  dragState.overSectionId === section.id &&
-                  !dragState.overTrackId
-                }
-                onToggleCollapse={() => handleToggleCollapse(section.id)}
-                onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
-                onEditSection={() => setModal({ type: 'editSection', section })}
-                onMoveSectionUp={() => handleMoveSection(section.id, -1)}
-                onMoveSectionDown={() => handleMoveSection(section.id, 1)}
-                onDeleteSection={() => setModal({ type: 'deleteSection', section })}
-                onPlayTrack={(track) => void handlePlayTrack(section, track)}
-                onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
-                onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
-                onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
-                onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
-                onStartDragTrack={(track, e) => handleStartDragTrack(section.id, track, e)}
-                onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
-              />
-            ))}
-          </div>
+          <>
+            {editMode && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí. Před
+                    hrou přepni zpět na <strong>Režim hry</strong>.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModal({ type: 'createSection' })}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-400"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  <span>Nová sekce</span>
+                </button>
+              </div>
+            )}
+
+            {activeProfile && activeProfile.sections.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-16 text-center">
+                <FolderPlus className="h-10 w-10 text-slate-500" />
+                <h2 className="mt-3 text-lg font-semibold text-slate-200">
+                  Profil „{activeProfile.name}“ zatím nemá žádné sekce
+                </h2>
+                <p className="mt-1 max-w-md text-sm text-slate-400">
+                  Vytvoř si sekce jako Boj, Hospoda nebo Kouzelný hvozd a nahraj do nich svoje MP3
+                  skladby.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditMode(true);
+                    setModal({ type: 'createSection' });
+                  }}
+                  className="mt-5 flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Vytvořit první sekci</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {activeProfile?.sections.map((section, idx) => (
+                  <SectionCard
+                    key={section.id}
+                    section={section}
+                    editMode={editMode}
+                    isFirst={idx === 0}
+                    isLast={idx === activeProfile.sections.length - 1}
+                    playback={playback}
+                    draggingTrackId={dragState?.trackId ?? null}
+                    dropTargetTrackId={dragState?.overTrackId ?? null}
+                    isSectionDropTarget={
+                      dragState !== null &&
+                      dragState.overSectionId === section.id &&
+                      !dragState.overTrackId
+                    }
+                    onToggleCollapse={() => handleToggleCollapse(section.id)}
+                    onAddFiles={(files) => void handleAddFilesToSection(section.id, files)}
+                    onEditSection={() => setModal({ type: 'editSection', section })}
+                    onMoveSectionUp={() => handleMoveSection(section.id, -1)}
+                    onMoveSectionDown={() => handleMoveSection(section.id, 1)}
+                    onDeleteSection={() => setModal({ type: 'deleteSection', section })}
+                    onPlayTrack={(track) => void handlePlayTrack(section, track)}
+                    onRenameTrack={(track) => setModal({ type: 'renameTrack', sectionId: section.id, track })}
+                    onToggleTrackLoop={(track) => handleToggleTrackLoop(section.id, track)}
+                    onTrackVolumeChange={(track, v) => handleTrackVolumeChange(section.id, track, v)}
+                    onMoveTrack={(trackId, dir) => handleMoveTrack(section.id, trackId, dir)}
+                    onStartDragTrack={(track, e) => handleStartDragTrack(section.id, track, e)}
+                    onDeleteTrack={(track) => setModal({ type: 'deleteTrack', sectionId: section.id, track })}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </main>
 
-      {!editMode && (
+      {!editMode && profiles.length > 0 && (
         <DjBar
           playback={playback}
           onTogglePlayPause={() => audioEngine.togglePlayPause()}
@@ -892,6 +973,12 @@ export default function App() {
         onConfirm={() => {
           if (modal.type === 'deleteTrack') void handleDeleteTrack(modal.sectionId, modal.track);
         }}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <VideoWarningModal
+        open={modal.type === 'videoWarning'}
+        files={modal.type === 'videoWarning' ? modal.files : []}
         onClose={() => setModal({ type: 'none' })}
       />
     </div>
