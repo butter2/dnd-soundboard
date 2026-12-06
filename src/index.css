@@ -1,15 +1,22 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html,
   body {
-    background-color: #0b0e14;
-    color: #f1f5f9;
+    background-color: #f3f5f8;
+    color: #0f172a;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
     overscroll-behavior-y: none;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #0b0e14;
+    color: #f1f5f9;
   }
 
   input,
@@ -34,6 +41,10 @@ input[type='range'].dj-slider {
 input[type='range'].dj-slider::-webkit-slider-runnable-track {
   height: 8px;
   border-radius: 9999px;
+  background: #cbd5e1;
+}
+
+html.dark input[type='range'].dj-slider::-webkit-slider-runnable-track {
   background: #1e293b;
 }
 
@@ -43,11 +54,17 @@ input[type='range'].dj-slider::-webkit-slider-thumb {
   width: 22px;
   height: 22px;
   border-radius: 9999px;
-  background: #fbbf24;
-  border: 2px solid #0b0e14;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
   margin-top: -7px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   transition: transform 0.12s ease;
+}
+
+html.dark input[type='range'].dj-slider::-webkit-slider-thumb {
+  background: #fbbf24;
+  border-color: #0b0e14;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 input[type='range'].dj-slider:active::-webkit-slider-thumb {
@@ -57,6 +74,10 @@ input[type='range'].dj-slider:active::-webkit-slider-thumb {
 input[type='range'].dj-slider::-moz-range-track {
   height: 8px;
   border-radius: 9999px;
+  background: #cbd5e1;
+}
+
+html.dark input[type='range'].dj-slider::-moz-range-track {
   background: #1e293b;
 }
 
@@ -64,8 +85,14 @@ input[type='range'].dj-slider::-moz-range-thumb {
   width: 22px;
   height: 22px;
   border-radius: 9999px;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+html.dark input[type='range'].dj-slider::-moz-range-thumb {
   background: #fbbf24;
-  border: 2px solid #0b0e14;
+  border-color: #0b0e14;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 

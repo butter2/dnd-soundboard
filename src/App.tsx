@@ -14,6 +14,7 @@ import { DjBar } from './components/DjBar';
 import {
   ConfirmModal,
   SectionModal,
+  SettingsModal,
   TextPromptModal,
   VideoWarningModal,
 } from './components/Modals';
@@ -28,6 +29,7 @@ import {
   deleteProfileAndAudio,
   getAudioBlob,
   getProfileAudioBytes,
+  getTotalAudioBytes,
   loadAllProfiles,
   loadSettings,
   saveAudioBlob,
@@ -42,6 +44,7 @@ import type {
   Section,
   SectionColor,
   SectionPlayMode,
+  ThemeMode,
   Track,
 } from './types';
 import {
@@ -62,7 +65,20 @@ type ModalState =
   | { type: 'deleteSection'; section: Section }
   | { type: 'renameTrack'; sectionId: string; track: Track }
   | { type: 'deleteTrack'; sectionId: string; track: Track }
-  | { type: 'videoWarning'; files: { name: string; sizeLabel: string }[] };
+  | { type: 'videoWarning'; files: { name: string; sizeLabel: string }[] }
+  | { type: 'settings' };
+
+const THEME_CACHE_KEY = 'dm-soundboard-theme';
+
+function readCachedTheme(): ThemeMode {
+  try {
+    const raw = localStorage.getItem(THEME_CACHE_KEY);
+    if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark';
+}
 
 type DragState = {
   trackId: string;
@@ -86,6 +102,8 @@ export default function App() {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [profileBytes, setProfileBytes] = useState<number>(0);
+  const [totalBytes, setTotalBytes] = useState<number>(0);
+  const [theme, setTheme] = useState<ThemeMode>(readCachedTheme);
   const dragStateRef = useRef<DragState | null>(null);
   const profilesRef = useRef<Profile[]>([]);
   const welcomeImportRef = useRef<HTMLInputElement>(null);
@@ -111,6 +129,29 @@ export default function App() {
     return audioEngine.subscribe(setPlayback);
   }, []);
 
+  // Apply light/dark/system theme class & browser theme-color meta
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const isDark = theme === 'dark' || (theme === 'system' && media.matches);
+      document.documentElement.classList.toggle('dark', isDark);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        meta.setAttribute('content', isDark ? '#0b0e14' : '#ffffff');
+      }
+    };
+    apply();
+    try {
+      localStorage.setItem(THEME_CACHE_KEY, theme);
+    } catch {
+      // Ignore
+    }
+    if (theme === 'system') {
+      media.addEventListener('change', apply);
+      return () => media.removeEventListener('change', apply);
+    }
+  }, [theme]);
+
   // Initial load from IndexedDB
   useEffect(() => {
     let cancelled = false;
@@ -127,6 +168,9 @@ export default function App() {
           settings.crossfadeEnabled,
           settings.crossfadeSec,
         );
+        if (settings.theme) {
+          setTheme(settings.theme);
+        }
         setProfiles(loadedProfiles);
 
         const initialActive =
@@ -285,6 +329,27 @@ export default function App() {
     return section?.tracks.length ?? 0;
   }, [profiles, playback.profileId, playback.sectionId]);
 
+  // Refresh total storage bytes when opening Settings modal
+  useEffect(() => {
+    if (modal.type !== 'settings') return;
+    let cancelled = false;
+    void getTotalAudioBytes().then((bytes) => {
+      if (!cancelled) setTotalBytes(bytes);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modal.type, profiles]);
+
+  const totalTracksAllProfiles = useMemo(
+    () =>
+      profiles.reduce(
+        (sum, p) => sum + p.sections.reduce((sSum, s) => sSum + s.tracks.length, 0),
+        0,
+      ),
+    [profiles],
+  );
+
   // Persist active profile & audio settings
   const persistSettings = useCallback(
     (
@@ -292,16 +357,29 @@ export default function App() {
       volume: number,
       crossfadeEnabled: boolean,
       crossfadeSec: CrossfadeDuration,
+      nextTheme: ThemeMode = theme,
     ) => {
       void saveSettings({
         activeProfileId: nextActiveId,
         volume,
         crossfadeEnabled,
         crossfadeSec,
+        theme: nextTheme,
       });
     },
-    [],
+    [theme],
   );
+
+  const handleThemeChange = (nextTheme: ThemeMode) => {
+    setTheme(nextTheme);
+    persistSettings(
+      activeProfileId,
+      playback.volume,
+      playback.crossfadeEnabled,
+      playback.crossfadeSec,
+      nextTheme,
+    );
+  };
 
   // Helper to update the active profile in state and IndexedDB
   const updateActiveProfile = useCallback(
@@ -854,9 +932,9 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0b0e14] text-slate-400">
+      <div className="flex min-h-screen items-center justify-center bg-[#f3f5f8] text-slate-500 dark:bg-[#0b0e14] dark:text-slate-400">
         <div className="flex flex-col items-center gap-3">
-          <Music2 className="h-10 w-10 animate-pulse text-amber-400" />
+          <Music2 className="h-10 w-10 animate-pulse text-amber-500 dark:text-amber-400" />
           <span className="text-sm font-medium">Načítám DM Soundboard…</span>
         </div>
       </div>
@@ -864,13 +942,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] text-slate-100">
+    <div className="min-h-screen bg-[#f3f5f8] text-slate-900 dark:bg-[#0b0e14] dark:text-slate-100">
       <TopBar
         profiles={profiles}
         activeProfileId={activeProfileId}
         editMode={editMode}
-        wakeLockSupported={wakeLock.supported}
-        wakeLockEnabled={wakeLock.enabled}
         busyLabel={busyLabel}
         onSelectProfile={handleSelectProfile}
         onCreateProfile={() => setModal({ type: 'createProfile' })}
@@ -881,7 +957,7 @@ export default function App() {
           if (activeProfile) setModal({ type: 'deleteProfile', profile: activeProfile });
         }}
         onToggleEditMode={() => setEditMode((v) => !v)}
-        onToggleWakeLock={() => void wakeLock.toggle()}
+        onOpenSettings={() => setModal({ type: 'settings' })}
         onExportProfile={() => void handleExportProfile()}
         onImportPackage={(file) => void handleImportPackage(file)}
       />
@@ -893,7 +969,7 @@ export default function App() {
         }`}
       >
         {profiles.length === 0 ? (
-          <div className="mx-auto mt-10 flex max-w-lg flex-col items-center rounded-3xl border border-slate-800/90 bg-[#0f141e] px-6 py-12 text-center shadow-2xl sm:mt-16 sm:px-10 sm:py-14">
+          <div className="mx-auto mt-10 flex max-w-lg flex-col items-center rounded-3xl border border-slate-200 bg-white px-6 py-12 text-center shadow-xl dark:border-slate-800/90 dark:bg-[#0f141e] dark:shadow-2xl sm:mt-16 sm:px-10 sm:py-14">
             <input
               ref={welcomeImportRef}
               type="file"
@@ -908,12 +984,13 @@ export default function App() {
               className="hidden"
             />
             <img src="./icon.svg" alt="" className="h-20 w-20 rounded-2xl shadow-lg" />
-            <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-100">
+            <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Vítej v DM Soundboardu
             </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-slate-400">
+            <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
               Zatím tu nemáš žádný profil. Vytvoř si nový pro svůj oneshot nebo kampaň, případně
-              rovnou naimportuj hotový balíček <span className="font-mono text-slate-300">.dmdj</span>.
+              rovnou naimportuj hotový balíček{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-300">.dmdj</span>.
             </p>
             <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row sm:justify-center">
               <button
@@ -929,9 +1006,9 @@ export default function App() {
                 type="button"
                 onClick={() => welcomeImportRef.current?.click()}
                 disabled={busyLabel !== null}
-                className="flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-6 py-3.5 text-sm font-semibold text-slate-100 transition hover:border-slate-600 hover:bg-slate-800 active:scale-[0.98] disabled:opacity-40"
+                className="flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-slate-50 px-6 py-3.5 text-sm font-semibold text-slate-800 transition hover:border-slate-400 hover:bg-slate-100 active:scale-[0.98] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-800"
               >
-                <Upload className="h-5 w-5 text-sky-400" />
+                <Upload className="h-5 w-5 text-sky-500 dark:text-sky-400" />
                 <span>Importovat .dmdj</span>
               </button>
             </div>
@@ -939,14 +1016,14 @@ export default function App() {
         ) : (
           <>
             {editMode && (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-2.5 text-sm text-amber-200/90">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-200/90">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                  <Sparkles className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>
                     <strong>Režim úprav:</strong> Přidávej sekce, nahrávej hudbu a upravuj pořadí.
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-[#0b0e14]/70 px-2.5 py-0.5 font-mono text-xs text-amber-200">
-                    <HardDrive className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white/80 px-2.5 py-0.5 font-mono text-xs text-amber-900 dark:border-amber-500/25 dark:bg-[#0b0e14]/70 dark:text-amber-200">
+                    <HardDrive className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                     <span>
                       {totalTracksInProfile}{' '}
                       {totalTracksInProfile === 1
@@ -978,13 +1055,13 @@ export default function App() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Hledat skladbu nebo sekci…"
-                  className="w-full rounded-2xl border border-slate-800/90 bg-[#0f141e] py-2.5 pl-10 pr-10 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-amber-500/70"
+                  className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 shadow-sm outline-none transition focus:border-amber-500 dark:border-slate-800/90 dark:bg-[#0f141e] dark:text-slate-100 dark:placeholder-slate-500 dark:shadow-none dark:focus:border-amber-500/70"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                     aria-label="Vymazat hledání"
                   >
                     <X className="h-4 w-4" />
@@ -994,12 +1071,12 @@ export default function App() {
             )}
 
             {activeProfile && activeProfile.sections.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-16 text-center">
-                <FolderPlus className="h-10 w-10 text-slate-500" />
-                <h2 className="mt-3 text-lg font-semibold text-slate-200">
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center dark:border-slate-800 dark:bg-[#0f141e]">
+                <FolderPlus className="h-10 w-10 text-slate-400 dark:text-slate-500" />
+                <h2 className="mt-3 text-lg font-semibold text-slate-800 dark:text-slate-200">
                   Profil „{activeProfile.name}“ zatím nemá žádné sekce
                 </h2>
-                <p className="mt-1 max-w-md text-sm text-slate-400">
+                <p className="mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
                   Vytvoř si sekce jako Boj, Hospoda nebo Kouzelný hvozd a nahraj do nich svoje MP3
                   skladby.
                 </p>
@@ -1016,16 +1093,16 @@ export default function App() {
                 </button>
               </div>
             ) : normalizedQuery && filteredSections.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-[#0f141e] px-6 py-12 text-center">
-                <Search className="h-8 w-8 text-slate-500" />
-                <p className="mt-3 text-sm text-slate-400">
-                  Pro „<strong className="text-slate-200">{searchQuery}</strong>“ nebyla nalezena
-                  žádná skladba.
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center dark:border-slate-800 dark:bg-[#0f141e]">
+                <Search className="h-8 w-8 text-slate-400 dark:text-slate-500" />
+                <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+                  Pro „<strong className="text-slate-800 dark:text-slate-200">{searchQuery}</strong>“
+                  nebyla nalezena žádná skladba.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="mt-3 rounded-xl border border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800"
+                  className="mt-3 rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   Zrušit filtr
                 </button>
@@ -1206,6 +1283,20 @@ export default function App() {
       <VideoWarningModal
         open={modal.type === 'videoWarning'}
         files={modal.type === 'videoWarning' ? modal.files : []}
+        onClose={() => setModal({ type: 'none' })}
+      />
+
+      <SettingsModal
+        open={modal.type === 'settings'}
+        theme={theme}
+        wakeLockSupported={wakeLock.supported}
+        wakeLockEnabled={wakeLock.enabled}
+        profileCount={profiles.length}
+        totalTracks={totalTracksAllProfiles}
+        totalBytes={totalBytes}
+        appVersion={__APP_VERSION__}
+        onThemeChange={handleThemeChange}
+        onToggleWakeLock={() => void wakeLock.toggle()}
         onClose={() => setModal({ type: 'none' })}
       />
     </div>

@@ -116,6 +116,12 @@ export async function getProfileAudioBytes(profile: Profile): Promise<number> {
   return blobs.reduce((sum, blob) => sum + (blob?.size ?? 0), 0);
 }
 
+export async function getTotalAudioBytes(): Promise<number> {
+  const db = await getDb();
+  const blobs = await db.getAll('audioBlobs');
+  return blobs.reduce((sum, blob) => sum + (blob?.size ?? 0), 0);
+}
+
 export async function deleteAudioBlob(audioId: string): Promise<void> {
   const db = await getDb();
   await db.delete('audioBlobs', audioId);
@@ -141,6 +147,7 @@ export async function loadSettings(): Promise<AppSettings> {
       volume: 0.85,
       crossfadeEnabled: true,
       crossfadeSec: 2,
+      theme: 'dark',
     };
   }
 
@@ -148,6 +155,10 @@ export async function loadSettings(): Promise<AppSettings> {
   const legacyDisabled = saved.crossfadeSec === 0;
   const normalizedSec =
     saved.crossfadeSec === 4 || saved.crossfadeSec === 6 ? saved.crossfadeSec : 2;
+  const normalizedTheme =
+    saved.theme === 'light' || saved.theme === 'system' || saved.theme === 'dark'
+      ? saved.theme
+      : 'dark';
 
   return {
     activeProfileId: saved.activeProfileId ?? null,
@@ -155,6 +166,7 @@ export async function loadSettings(): Promise<AppSettings> {
     crossfadeEnabled:
       typeof saved.crossfadeEnabled === 'boolean' ? saved.crossfadeEnabled : !legacyDisabled,
     crossfadeSec: normalizedSec,
+    theme: normalizedTheme,
   };
 }
 

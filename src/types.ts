@@ -39,12 +39,14 @@ export interface Profile {
 }
 
 export type CrossfadeDuration = 2 | 4 | 6;
+export type ThemeMode = 'dark' | 'light' | 'system';
 
 export interface AppSettings {
   activeProfileId: string | null;
   volume: number;
   crossfadeEnabled: boolean;
   crossfadeSec: CrossfadeDuration;
+  theme?: ThemeMode;
 }
 
 export interface DmdjManifestTrack {

@@ -19,10 +19,10 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
       {toasts.map((toast) => {
         const styles =
           toast.type === 'success'
-            ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
+            ? 'border-emerald-300 bg-emerald-50/95 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/90 dark:text-emerald-100'
             : toast.type === 'error'
-              ? 'border-red-500/40 bg-red-950/90 text-red-100'
-              : 'border-slate-600/60 bg-slate-900/95 text-slate-100';
+              ? 'border-red-300 bg-red-50/95 text-red-900 dark:border-red-500/40 dark:bg-red-950/90 dark:text-red-100'
+              : 'border-slate-300 bg-white/95 text-slate-900 dark:border-slate-600/60 dark:bg-slate-900/95 dark:text-slate-100';
 
         const Icon =
           toast.type === 'success' ? CheckCircle2 : toast.type === 'error' ? AlertCircle : Info;

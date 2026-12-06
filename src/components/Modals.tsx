@@ -3,13 +3,18 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  HardDrive,
+  Monitor,
+  Moon,
   Repeat,
   Repeat1,
   Shuffle,
+  Sun,
   X,
 } from 'lucide-react';
-import type { SectionColor, SectionPlayMode } from '../types';
+import type { SectionColor, SectionPlayMode, ThemeMode } from '../types';
 import { SECTION_COLORS, SECTION_THEMES } from '../utils/colors';
+import { formatBytes } from '../utils/format';
 
 const PLAY_MODE_OPTIONS: {
   value: SectionPlayMode;
@@ -21,6 +26,12 @@ const PLAY_MODE_OPTIONS: {
   { value: 'playlist', label: 'Playlist', hint: 'Hraje sekci postupně', Icon: Repeat },
   { value: 'shuffle', label: 'Náhodně', hint: 'Náhodný výběr v sekci', Icon: Shuffle },
   { value: 'once', label: 'Jednou', hint: 'Dohraje a zastaví', Icon: ArrowRight },
+];
+
+const THEME_OPTIONS: { value: ThemeMode; label: string; Icon: typeof Moon }[] = [
+  { value: 'dark', label: 'Tmavý', Icon: Moon },
+  { value: 'light', label: 'Světlý', Icon: Sun },
+  { value: 'system', label: 'Systém', Icon: Monitor },
 ];
 
 interface TextPromptModalProps {
@@ -61,41 +72,43 @@ export function TextPromptModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#131926] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700/80 dark:bg-[#131926]"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             aria-label="Zavřít"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <label className="mb-1.5 block text-sm font-medium text-slate-300">{label}</label>
+        <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+          {label}
+        </label>
         <input
           type="text"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={placeholder}
           autoFocus
-          className="w-full rounded-xl border border-slate-700 bg-[#0b0e14] px-3.5 py-2.5 text-base text-slate-100 outline-none transition focus:border-amber-500"
+          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 outline-none transition focus:border-amber-500 dark:border-slate-700 dark:bg-[#0b0e14] dark:text-slate-100"
         />
 
         <div className="mt-5 flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             Zrušit
           </button>
@@ -156,38 +169,42 @@ export function SectionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#131926] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700/80 dark:bg-[#131926]"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             aria-label="Zavřít"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <label className="mb-1.5 block text-sm font-medium text-slate-300">Název sekce</label>
+        <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+          Název sekce
+        </label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="např. Kouzelný hvozd, Boj, Hospoda…"
           autoFocus
-          className="w-full rounded-xl border border-slate-700 bg-[#0b0e14] px-3.5 py-2.5 text-base text-slate-100 outline-none transition focus:border-amber-500"
+          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 outline-none transition focus:border-amber-500 dark:border-slate-700 dark:bg-[#0b0e14] dark:text-slate-100"
         />
 
         <div className="mt-4">
-          <span className="mb-2.5 block text-sm font-medium text-slate-300">Barva sekce</span>
+          <span className="mb-2.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+            Barva sekce
+          </span>
           <div className="flex flex-wrap items-center gap-3">
             {SECTION_COLORS.map((c) => {
               const theme = SECTION_THEMES[c];
@@ -201,7 +218,7 @@ export function SectionModal({
                   title={theme.label}
                   className={`flex h-10 w-10 items-center justify-center rounded-full transition active:scale-95 ${theme.swatch} ${
                     selected
-                      ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#131926]'
+                      ? 'scale-110 ring-2 ring-slate-900 ring-offset-2 ring-offset-white dark:ring-white dark:ring-offset-[#131926]'
                       : 'opacity-75 hover:opacity-100'
                   }`}
                 >
@@ -213,7 +230,9 @@ export function SectionModal({
         </div>
 
         <div className="mt-4">
-          <span className="mb-2 block text-sm font-medium text-slate-300">Režim přehrávání</span>
+          <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">
+            Režim přehrávání
+          </span>
           <div className="grid grid-cols-2 gap-2">
             {PLAY_MODE_OPTIONS.map((opt) => {
               const selected = playMode === opt.value;
@@ -225,18 +244,18 @@ export function SectionModal({
                   onClick={() => setPlayMode(opt.value)}
                   className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
                     selected
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-100'
-                      : 'border-slate-700/80 bg-[#0b0e14] text-slate-300 hover:border-slate-600'
+                      ? 'border-amber-500 bg-amber-50 text-amber-950 dark:border-amber-400 dark:bg-amber-500/15 dark:text-amber-100'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-700/80 dark:bg-[#0b0e14] dark:text-slate-300 dark:hover:border-slate-600'
                   }`}
                 >
                   <Icon
                     className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      selected ? 'text-amber-400' : 'text-slate-400'
+                      selected ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'
                     }`}
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold leading-tight">{opt.label}</div>
-                    <div className="mt-0.5 text-[11px] leading-tight text-slate-400">
+                    <div className="mt-0.5 text-[11px] leading-tight text-slate-500 dark:text-slate-400">
                       {opt.hint}
                     </div>
                   </div>
@@ -250,7 +269,7 @@ export function SectionModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             Zrušit
           </button>
@@ -288,20 +307,20 @@ export function ConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#131926] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700/80 dark:bg-[#131926]"
       >
-        <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-slate-300">{message}</p>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{message}</p>
         <div className="mt-5 flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800"
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             Zrušit
           </button>
@@ -329,34 +348,38 @@ export function VideoWarningModal({ open, files, onClose }: VideoWarningModalPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#131926] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-5 shadow-2xl dark:border-amber-500/40 dark:bg-[#131926]"
       >
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
             <AlertTriangle className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-slate-100">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               {files.length === 1 ? 'Soubor MP4 obsahuje video' : 'Soubory MP4 obsahují video'}
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               Zvuk se normálně přidal a bude fungovat, ale kvůli úspoře místa v tabletu a menší
-              velikosti <span className="font-mono text-slate-200">.dmdj</span> balíčku doporučujeme
-              video kanál odebrat (např. převést do MP3 nebo M4A).
+              velikosti <span className="font-mono text-slate-800 dark:text-slate-200">.dmdj</span>{' '}
+              balíčku doporučujeme video kanál odebrat (např. převést do MP3 nebo M4A).
             </p>
           </div>
         </div>
 
-        <ul className="mt-4 max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#0b0e14] p-3 text-xs text-slate-300">
+        <ul className="mt-4 max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-[#0b0e14] dark:text-slate-300">
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium text-slate-200">{f.name}</span>
-              <span className="shrink-0 font-mono text-amber-300/90">{f.sizeLabel}</span>
+              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                {f.name}
+              </span>
+              <span className="shrink-0 font-mono text-amber-700 dark:text-amber-300/90">
+                {f.sizeLabel}
+              </span>
             </li>
           ))}
         </ul>
@@ -369,6 +392,150 @@ export function VideoWarningModal({ open, files, onClose }: VideoWarningModalPro
           >
             Rozumím
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SettingsModalProps {
+  open: boolean;
+  theme: ThemeMode;
+  wakeLockSupported: boolean;
+  wakeLockEnabled: boolean;
+  profileCount: number;
+  totalTracks: number;
+  totalBytes: number;
+  appVersion: string;
+  onThemeChange: (theme: ThemeMode) => void;
+  onToggleWakeLock: () => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  open,
+  theme,
+  wakeLockSupported,
+  wakeLockEnabled,
+  profileCount,
+  totalTracks,
+  totalBytes,
+  appVersion,
+  onThemeChange,
+  onToggleWakeLock,
+  onClose,
+}: SettingsModalProps) {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm dark:bg-black/70"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700/80 dark:bg-[#131926]"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Nastavení</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            aria-label="Zavřít"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Theme Switcher */}
+        <div>
+          <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Vzhled
+          </span>
+          <div className="grid grid-cols-3 gap-2">
+            {THEME_OPTIONS.map((opt) => {
+              const selected = theme === opt.value;
+              const Icon = opt.Icon;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onThemeChange(opt.value)}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                    selected
+                      ? 'border-amber-500 bg-amber-50 text-amber-900 dark:border-amber-400 dark:bg-amber-500/15 dark:text-amber-300'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700/80 dark:bg-[#0b0e14] dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Wake Lock */}
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#0b0e14]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Sun className="h-4 w-4 text-amber-500" />
+                <span>Nezhasínat displej</span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {wakeLockSupported
+                  ? 'Udrží obrazovku tabletu zapnutou během hry.'
+                  : 'Tento prohlížeč funkci Wake Lock nepodporuje.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!wakeLockSupported}
+              onClick={onToggleWakeLock}
+              className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-35 ${
+                wakeLockEnabled
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {wakeLockEnabled ? 'Zapnuto' : 'Vypnuto'}
+            </button>
+          </div>
+        </div>
+
+        {/* Storage Summary */}
+        <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-[#0b0e14]">
+          <div className="flex items-center gap-2 font-medium text-slate-600 dark:text-slate-300">
+            <HardDrive className="h-4 w-4 text-slate-400" />
+            <span>Lokální úložiště</span>
+          </div>
+          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+            {profileCount} {profileCount === 1 ? 'profil' : profileCount >= 2 && profileCount <= 4 ? 'profily' : 'profilů'} ·{' '}
+            {totalTracks} {totalTracks === 1 ? 'skladba' : totalTracks >= 2 && totalTracks <= 4 ? 'skladby' : 'skladeb'} ·{' '}
+            {formatBytes(totalBytes)}
+          </span>
+        </div>
+
+        {/* About App */}
+        <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <img src="./icon.svg" alt="" className="h-10 w-10 rounded-xl shadow-sm" />
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  DM Soundboard
+                </span>
+                <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                  v{appVersion}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Offline hudební soundboard pro Dungeon Mastery
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

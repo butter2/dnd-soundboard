@@ -108,10 +108,10 @@ export function SectionCard({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`overflow-hidden rounded-2xl border transition ${
+      className={`overflow-hidden rounded-2xl border shadow-sm transition dark:shadow-none ${
         isDraggingOver || isSectionDropTarget
-          ? 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/40'
-          : `${theme.headerBorder} bg-[#0f141e]`
+          ? 'border-amber-400 bg-amber-50/70 ring-2 ring-amber-400/40 dark:bg-amber-950/20'
+          : `${theme.headerBorder} bg-white dark:bg-[#0f141e]`
       }`}
     >
       {/* Hidden multi-file input */}
@@ -137,7 +137,7 @@ export function SectionCard({
           ) : (
             <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
           )}
-          <h2 className="truncate text-base font-bold tracking-tight text-slate-100 sm:text-lg">
+          <h2 className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
             {section.name}
           </h2>
           <span
@@ -173,7 +173,7 @@ export function SectionCard({
             )}
             {playMode === 'once' && (
               <span
-                className="flex items-center gap-1 rounded-lg bg-slate-800/70 px-2 py-1 text-[11px] font-medium text-slate-400"
+                className="flex items-center gap-1 rounded-lg bg-slate-200/80 px-2 py-1 text-[11px] font-medium text-slate-600 dark:bg-slate-800/70 dark:text-slate-400"
                 title="Režim sekce: Přehrát jednou"
               >
                 <ArrowRight className="h-3 w-3" />
@@ -188,13 +188,13 @@ export function SectionCard({
             <button
               type="button"
               onClick={onEditSection}
-              className="mr-1 hidden items-center gap-1 rounded-lg bg-slate-900/70 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white sm:flex"
+              className="mr-1 hidden items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-white hover:text-slate-950 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white sm:flex"
               title="Změnit režim přehrávání sekce"
             >
-              {playMode === 'loop-track' && <Repeat1 className="h-3 w-3 text-amber-400" />}
-              {playMode === 'playlist' && <Repeat className="h-3 w-3 text-amber-400" />}
-              {playMode === 'shuffle' && <Shuffle className="h-3 w-3 text-amber-400" />}
-              {playMode === 'once' && <ArrowRight className="h-3 w-3 text-slate-400" />}
+              {playMode === 'loop-track' && <Repeat1 className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
+              {playMode === 'playlist' && <Repeat className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
+              {playMode === 'shuffle' && <Shuffle className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
+              {playMode === 'once' && <ArrowRight className="h-3 w-3 text-slate-500 dark:text-slate-400" />}
               <span>
                 {playMode === 'loop-track'
                   ? 'Smyčka 1'
@@ -208,7 +208,7 @@ export function SectionCard({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25"
+              className="flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
             >
               <Plus className="h-4 w-4" />
               <span>Přidat hudbu</span>
@@ -218,7 +218,7 @@ export function SectionCard({
               type="button"
               onClick={onMoveSectionUp}
               disabled={isFirst}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100 disabled:opacity-25"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-black/5 hover:text-slate-900 disabled:opacity-25 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
               title="Posunout sekci nahoru"
               aria-label="Posunout sekci nahoru"
             >
@@ -228,7 +228,7 @@ export function SectionCard({
               type="button"
               onClick={onMoveSectionDown}
               disabled={isLast}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100 disabled:opacity-25"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-black/5 hover:text-slate-900 disabled:opacity-25 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
               title="Posunout sekci dolů"
               aria-label="Posunout sekci dolů"
             >
@@ -237,7 +237,7 @@ export function SectionCard({
             <button
               type="button"
               onClick={onEditSection}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/80 hover:text-slate-100"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-black/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-100"
               title="Upravit sekci"
               aria-label="Upravit sekci"
             >
@@ -246,7 +246,7 @@ export function SectionCard({
             <button
               type="button"
               onClick={onDeleteSection}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400"
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-red-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/80 dark:hover:text-red-400"
               title="Smazat sekci"
               aria-label="Smazat sekci"
             >
@@ -264,15 +264,15 @@ export function SectionCard({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-700/90 bg-[#0b0e14]/60 px-4 py-7 text-center text-slate-400 transition hover:border-amber-500/60 hover:text-slate-200"
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-7 text-center text-slate-500 transition hover:border-amber-500 hover:text-slate-800 dark:border-slate-700/90 dark:bg-[#0b0e14]/60 dark:text-slate-400 dark:hover:border-amber-500/60 dark:hover:text-slate-200"
               >
-                <Upload className="h-6 w-6 text-amber-400/80" />
+                <Upload className="h-6 w-6 text-amber-500 dark:text-amber-400/80" />
                 <span className="text-sm font-medium">
                   Přetáhni sem audio soubory (MP3, OGG, M4A, MP4, WAV) nebo klepni pro výběr
                 </span>
               </button>
             ) : (
-              <div className="flex items-center gap-2.5 rounded-xl bg-[#0b0e14]/50 px-4 py-4 text-sm text-slate-500">
+              <div className="flex items-center gap-2.5 rounded-xl bg-slate-100/80 px-4 py-4 text-sm text-slate-500 dark:bg-[#0b0e14]/50">
                 <Music className="h-4 w-4 shrink-0" />
                 <span>Zatím žádné skladby. Přepni nahoře na „Režim úprav“ pro přidání hudby.</span>
               </div>

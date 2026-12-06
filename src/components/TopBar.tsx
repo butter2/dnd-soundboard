@@ -4,7 +4,7 @@ import {
   Lock,
   Pencil,
   Plus,
-  Sun,
+  Settings,
   Trash2,
   Upload,
   Wrench,
@@ -15,15 +15,13 @@ interface TopBarProps {
   profiles: Profile[];
   activeProfileId: string | null;
   editMode: boolean;
-  wakeLockSupported: boolean;
-  wakeLockEnabled: boolean;
   busyLabel: string | null;
   onSelectProfile: (id: string) => void;
   onCreateProfile: () => void;
   onRenameActiveProfile: () => void;
   onDeleteActiveProfile: () => void;
   onToggleEditMode: () => void;
-  onToggleWakeLock: () => void;
+  onOpenSettings: () => void;
   onExportProfile: () => void;
   onImportPackage: (file: File) => void;
 }
@@ -32,15 +30,13 @@ export function TopBar({
   profiles,
   activeProfileId,
   editMode,
-  wakeLockSupported,
-  wakeLockEnabled,
   busyLabel,
   onSelectProfile,
   onCreateProfile,
   onRenameActiveProfile,
   onDeleteActiveProfile,
   onToggleEditMode,
-  onToggleWakeLock,
+  onOpenSettings,
   onExportProfile,
   onImportPackage,
 }: TopBarProps) {
@@ -55,7 +51,7 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0d111a]/95 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-xl dark:border-slate-800/90 dark:bg-[#0d111a]/95">
       <input
         ref={importInputRef}
         type="file"
@@ -68,13 +64,15 @@ export function TopBar({
         {/* Top Row: Brand + Global Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <img src="./icon.svg" alt="" className="h-8 w-8 rounded-lg" />
+            <img src="./icon.svg" alt="" className="h-8 w-8 rounded-lg shadow-sm" />
             <div>
-              <h1 className="text-base font-bold leading-tight tracking-tight text-slate-100">
+              <h1 className="text-base font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100">
                 DM Soundboard
               </h1>
               {busyLabel && (
-                <p className="text-xs font-medium text-amber-400">{busyLabel}</p>
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                  {busyLabel}
+                </p>
               )}
             </div>
           </div>
@@ -87,43 +85,30 @@ export function TopBar({
                   type="button"
                   onClick={() => importInputRef.current?.click()}
                   disabled={busyLabel !== null}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 sm:text-sm"
                   title="Importovat balíček .dmdj"
                 >
-                  <Upload className="h-4 w-4 text-sky-400" />
+                  <Upload className="h-4 w-4 text-sky-500 dark:text-sky-400" />
                   <span className="hidden sm:inline">Import</span>
-                  <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    .dmdj
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={onExportProfile}
                   disabled={busyLabel !== null || !activeProfileId}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800 disabled:opacity-40 sm:text-sm"
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800 sm:text-sm"
                   title="Exportovat aktivní profil jako balíček .dmdj"
                 >
-                  <Download className="h-4 w-4 text-emerald-400" />
+                  <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                   <span className="hidden sm:inline">Export</span>
-                  <span className="font-mono text-[11px] text-slate-400">.dmdj</span>
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    .dmdj
+                  </span>
                 </button>
               </>
-            )}
-
-            {/* Wake Lock toggle */}
-            {wakeLockSupported && (
-              <button
-                type="button"
-                onClick={onToggleWakeLock}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition sm:text-sm ${
-                  wakeLockEnabled
-                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                    : 'border-slate-700/80 bg-slate-900/90 text-slate-400 hover:text-slate-200'
-                }`}
-                title="Udržet displej zapnutý během hraní"
-              >
-                <Sun className="h-4 w-4" />
-                <span className="hidden md:inline">Displej</span>
-              </button>
             )}
 
             {/* Play / Edit Mode Toggle (hidden when there are no profiles) */}
@@ -133,8 +118,8 @@ export function TopBar({
                 onClick={onToggleEditMode}
                 className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
                   editMode
-                    ? 'border-amber-400 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)] hover:bg-amber-400'
-                    : 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950/80'
+                    ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.3)] hover:bg-amber-400 dark:border-amber-400'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80'
                 }`}
               >
                 {editMode ? (
@@ -150,6 +135,17 @@ export function TopBar({
                 )}
               </button>
             )}
+
+            {/* App Settings Button */}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white sm:h-10 sm:w-10"
+              title="Nastavení aplikace"
+              aria-label="Nastavení aplikace"
+            >
+              <Settings className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+            </button>
           </div>
         </div>
 
@@ -166,8 +162,8 @@ export function TopBar({
                     onClick={() => onSelectProfile(profile.id)}
                     className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                       active
-                        ? 'bg-slate-100 text-slate-950 shadow-sm'
-                        : 'bg-slate-900/90 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                        ? 'bg-slate-900 text-white shadow-sm dark:bg-slate-100 dark:text-slate-950'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 dark:bg-slate-900/90 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
                     {profile.name}
@@ -179,7 +175,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={onCreateProfile}
-                  className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-700 px-3 py-2 text-sm font-medium text-slate-400 transition hover:border-amber-500/60 hover:text-amber-300"
+                  className="flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-sm font-medium text-slate-500 transition hover:border-amber-500 hover:text-amber-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-amber-500/60 dark:hover:text-amber-300"
                   title="Nový profil / oneshot"
                 >
                   <Plus className="h-4 w-4" />
@@ -190,11 +186,11 @@ export function TopBar({
 
             {/* Active profile edit actions */}
             {editMode && activeProfileId && (
-              <div className="flex shrink-0 items-center gap-1 border-l border-slate-800 pl-2">
+              <div className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-2 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={onRenameActiveProfile}
-                  className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                  className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                   title="Přejmenovat aktivní profil"
                   aria-label="Přejmenovat aktivní profil"
                 >
@@ -203,7 +199,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={onDeleteActiveProfile}
-                  className="rounded-lg p-2 text-slate-400 transition hover:bg-red-950/80 hover:text-red-400"
+                  className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/80 dark:hover:text-red-400"
                   title="Smazat aktivní profil"
                   aria-label="Smazat aktivní profil"
                 >
